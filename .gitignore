@@ -1,8 +1,6 @@
 .freebuff/
 
 # Environment variables and API keys (never commit secrets)
-.env
-.env.*
 !.env.example
 *.pem
 *.key
@@ -18,3 +16,4 @@ __pycache__/
 # Node / Frontend
 frontend/node_modules/
 node_modules/
+config.bat
