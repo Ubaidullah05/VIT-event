@@ -555,7 +555,13 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
   };
 
   // Safety guard: only approved prescriptions with valid whole-unit medicines can be demonstrated
-  if (prescription.status !== "approved" || visualRows.length === 0 || !targetRow || !session) {
+  if (
+    (prescription.status !== "approved" &&
+      prescription.status !== "plan_generated") ||
+    visualRows.length === 0 ||
+    !targetRow ||
+    !session
+  ) {
     return (
       <div className="pg-root">
         <header className="pg-topbar">

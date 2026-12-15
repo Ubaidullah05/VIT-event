@@ -167,19 +167,47 @@ export async function submitPrescriptionReview(
   if (useLocalDemo) {
     return demoSubmitReview(id, payload);
   }
+  const backendPayload = {
+    action: payload.staff_verified ? "verify" : "save",
+    reviewer: payload.reviewer || "staff-reviewer",
+    expected_version: payload.expected_version ?? 1,
+    medicines: payload.medicines.map((m) => ({
+      medicine_id: m.medicine_id.startsWith("med-manual-")
+        ? null
+        : m.medicine_id,
+      medicine_name: m.medicine_name,
+      strength: m.strength,
+      dose_units: m.dose_units,
+      dose_unit: m.dose_unit,
+      route: m.route,
+      frequency: m.frequency ?? null,
+      schedule: m.schedule.map((s) => ({
+        time_of_day: s.time_of_day,
+        exact_time: s.exact_time,
+        food_relation: s.food_relation,
+      })),
+      duration_days: m.duration_days,
+      special_instructions: m.special_instructions,
+      special_instructions_counselled:
+        m.special_instructions_counselled ?? false,
+      regimen_flags: m.regimen_flags ?? [],
+    })),
+  };
   return requestJson<PrescriptionRecord>(
     `${API_BASE}/api/prescriptions/${encodeURIComponent(id)}/review`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(backendPayload),
     }
   );
 }
 
 export async function approvePrescription(
   id: string,
-  useLocalDemo: boolean
+  useLocalDemo: boolean,
+  expectedVersion = 1,
+  approvedBy = "pharmacist-reviewer"
 ): Promise<PrescriptionRecord> {
   if (useLocalDemo) {
     try {
@@ -195,7 +223,14 @@ export async function approvePrescription(
   }
   return requestJson<PrescriptionRecord>(
     `${API_BASE}/api/prescriptions/${encodeURIComponent(id)}/approve`,
-    { method: "POST" }
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        approved_by: approvedBy,
+        expected_version: expectedVersion,
+      }),
+    }
   );
 }
 

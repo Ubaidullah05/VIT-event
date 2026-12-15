@@ -476,6 +476,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         {
           medicines: draftMedicines,
           staff_verified: verifyAndConfirm,
+          expected_version: record.version ?? 1,
         },
         useLocalDemo
       );
@@ -512,7 +513,11 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
     setIsApproving(true);
 
     try {
-      const approved = await approvePrescription(record.id, useLocalDemo);
+      const approved = await approvePrescription(
+        record.id,
+        useLocalDemo,
+        record.version ?? 1
+      );
       syncRecordIntoForm(approved);
       setStatusMessage(
         "Backend confirmed clinical approval. Visual medication plan and package labels are now unlocked."

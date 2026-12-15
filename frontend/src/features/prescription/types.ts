@@ -4,13 +4,22 @@ export type PrescriptionStatus =
   | "needs_review"
   | "blocked"
   | "verified"
-  | "approved";
+  | "approved"
+  | "plan_generated";
 
 export type TimeOfDay = "morning" | "midday" | "evening" | "bedtime";
 
 export type FoodRelation = "before" | "with" | "after" | "none" | "unknown";
 
 export type DoseUnit = "tablet" | "capsule";
+
+export type RegimenFlag =
+  | "prn"
+  | "variable_dose"
+  | "non_daily"
+  | "liquid"
+  | "injection"
+  | "other_unsupported";
 
 export interface MedicationScheduleEntry {
   time_of_day: TimeOfDay | null;
@@ -25,9 +34,12 @@ export interface MedicationRecord {
   dose_units: number | null;
   dose_unit: DoseUnit | null;
   route: string | null;
+  frequency?: string | null;
   schedule: MedicationScheduleEntry[];
   duration_days: number | null;
   special_instructions: string | null;
+  special_instructions_counselled?: boolean;
+  regimen_flags?: RegimenFlag[];
   confidence: Record<string, number | null>;
   warnings: string[];
   review_required: boolean;
@@ -36,10 +48,15 @@ export interface MedicationRecord {
 export interface PrescriptionRecord {
   id: string;
   status: PrescriptionStatus;
+  version?: number;
   extraction_mode: "gemini" | "demo" | null;
   medicines: MedicationRecord[];
   warnings: string[];
+  blocking_reasons?: string[];
+  reviewed_by?: string | null;
+  approved_by?: string | null;
   approved_at: string | null;
+  approval_is_simulated?: boolean;
 }
 
 export interface UploadPrescriptionResponse {
@@ -62,4 +79,6 @@ export interface ApprovalRejectionError {
 export interface ReviewSubmissionPayload {
   medicines: MedicationRecord[];
   staff_verified: boolean;
+  expected_version?: number;
+  reviewer?: string;
 }
