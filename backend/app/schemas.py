@@ -10,6 +10,7 @@ TimeOfDay = Literal["morning", "midday", "evening", "bedtime"]
 FoodRelation = Literal["before", "with", "after", "none", "unknown"]
 DoseUnit = Literal["tablet", "capsule"]
 RegimenFlag = Literal["prn", "variable_dose", "non_daily", "liquid", "injection", "other_unsupported"]
+Role = Literal["pharmacist", "caregiver"]
 
 EXACT_TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"  # 24-hour HH:MM
 
@@ -163,6 +164,63 @@ class ComprehensionSubmission(StrictModel):
     answers: list[ComprehensionAnswer] = Field(min_length=1, max_length=20)
     completion_time_seconds: float | None = Field(default=None, ge=0, le=86400, allow_inf_nan=False)
     assistance_given: bool
+
+
+class SignupRequest(StrictModel):
+    name: str = Field(min_length=2, max_length=80)
+    phone: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=8, max_length=128)
+    role: Role
+
+
+class LoginRequest(StrictModel):
+    phone: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserPublic(BaseModel):
+    id: str
+    name: str
+    phone: str
+    role: Role
+    permissions: list[str]  # what this role may do, so the UI can hide actions
+    created_at: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    user: UserPublic
+
+
+class PatientMedicineSlot(BaseModel):
+    time_of_day: TimeOfDay | None
+    exact_time: str | None
+    food_relation: FoodRelation
+
+
+class PatientMedicine(BaseModel):
+    """What a patient sees for one medicine: name, amount, and when to take it."""
+    medicine_id: str
+    medicine_name: str
+    strength: str | None
+    dose_units: float | None
+    dose_unit: DoseUnit | None
+    schedule: list[PatientMedicineSlot]
+    duration_days: int | None
+    special_instructions: str | None
+
+
+class PatientPrescription(BaseModel):
+    prescription_id: str
+    approved_at: str | None
+    approved_by: str | None  # staff name; the patient does not see the record ID
+    medicines: list[PatientMedicine]
+
+
+class PatientPlanResponse(BaseModel):
+    patient_phone: str
+    patient_name: str | None
+    prescriptions: list[PatientPrescription]  # only pharmacist-approved records
 
 
 class GradedAnswer(BaseModel):

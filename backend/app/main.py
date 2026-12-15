@@ -4,16 +4,34 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import update
+from sqlalchemy import inspect, text, update
 from sqlalchemy.orm.exc import StaleDataError
 
 from . import database, models
 from .api import router
 
 
+def _add_missing_columns() -> None:
+    """SQLite prototype: add columns introduced after an older database was made.
+
+    There are no migrations in this project, so without this an existing
+    pictadose.db would fail on the new patient/staff columns until deleted.
+    """
+    if not database.DATABASE_URL.startswith("sqlite"):
+        return
+    with database.engine.begin() as connection:
+        if "prescriptions" not in inspect(connection).get_table_names():
+            return
+        existing = {column["name"] for column in inspect(connection).get_columns("prescriptions")}
+        for name in ("patient_id", "uploaded_by"):
+            if name not in existing:
+                connection.execute(text(f"ALTER TABLE prescriptions ADD COLUMN {name} VARCHAR(32)"))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     database.Base.metadata.create_all(database.engine)
+    _add_missing_columns()
     # If the server stopped mid-extraction, let those records be retried.
     # (Assumes a single server process, which is right for this prototype.)
     with database.SessionLocal() as db:

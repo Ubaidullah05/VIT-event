@@ -8,9 +8,25 @@ from app import prescription_extraction as extraction
 from app.main import app
 
 
+STAFF_PASSWORD = "testpass123"
+
+
+def sign_in(client, role="pharmacist"):
+    """Give the test client a staff session; RBAC needs a role on every request."""
+    phone = "9000000001" if role == "pharmacist" else "9000000002"
+    payload = {"name": f"Test {role}", "phone": phone, "password": STAFF_PASSWORD, "role": role}
+    response = client.post("/api/auth/signup", json=payload)
+    if response.status_code == 409:  # the shared test database already has this account
+        response = client.post("/api/auth/login", json={"phone": phone, "password": STAFF_PASSWORD})
+    assert response.status_code in (200, 201), response.text
+    client.headers["Authorization"] = f"Bearer {response.json()['token']}"
+    return response.json()["user"]
+
+
 @pytest.fixture
 def client():
     with TestClient(app) as c:
+        sign_in(c)
         yield c
 
 
@@ -20,8 +36,10 @@ def png() -> bytes:
     return buffer.getvalue()
 
 
-def upload(client):
-    r = client.post("/api/prescriptions/upload", files={"file": ("rx.png", png(), "image/png")})
+def upload(client, patient_phone=None):
+    data = {"patient_phone": patient_phone} if patient_phone else None
+    r = client.post("/api/prescriptions/upload", files={"file": ("rx.png", png(), "image/png")},
+                    data=data)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -189,6 +207,43 @@ def test_bad_input(client):
         assert review(client, record, change=lambda m: m[0].update(bad)).status_code == 422
     # a forgotten safety field is rejected, not silently cleared
     assert review(client, record, change=lambda m: m[0].pop("regimen_flags")).status_code == 422
+
+
+def test_staff_endpoints_need_a_session():
+    with TestClient(app) as anonymous:
+        r = anonymous.post("/api/prescriptions/upload", files={"file": ("rx.png", png(), "image/png")})
+        assert r.status_code == 401
+        assert anonymous.post("/api/auth/signup", json={
+            "name": "Nobody", "phone": "9000000003", "password": "short", "role": "pharmacist"
+        }).status_code == 422
+
+
+def test_caregiver_can_capture_but_only_pharmacist_approves(client):
+    with TestClient(app) as caregiver:
+        sign_in(caregiver, role="caregiver")
+        record = extracted(caregiver)
+        assert review(caregiver, record).status_code == 403  # verify is pharmacist-only
+        saved = review(caregiver, record, action="save")
+        assert saved.status_code == 200, saved.text
+        assert approve(caregiver, saved.json()).status_code == 403
+        # The pharmacist finishes the clinical sign-off on the caregiver's draft.
+        assert approve(client, saved.json()).status_code == 200
+
+
+def test_patient_sees_approved_medicines_and_timings(client):
+    phone = "9876500001"
+    pid = upload(client, patient_phone=phone)["id"]
+    with TestClient(app) as patient:  # no sign-in: a patient only knows their number
+        assert patient.get(f"/api/patients/{phone}/medicines").json()["prescriptions"] == []
+    client.post(f"/api/prescriptions/{pid}/extract")
+    record = client.get(f"/api/prescriptions/{pid}").json()
+    assert approve(client, review(client, record).json()).status_code == 200
+    with TestClient(app) as patient:
+        body = patient.get(f"/api/patients/{phone}/medicines").json()
+    assert len(body["prescriptions"]) == 1
+    medicines = body["prescriptions"][0]["medicines"]
+    assert medicines and medicines[0]["medicine_name"]
+    assert medicines[0]["schedule"] and medicines[0]["schedule"][0]["time_of_day"]
 
 
 def test_gemini_call_and_failure(client, monkeypatch):

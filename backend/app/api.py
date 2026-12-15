@@ -3,19 +3,22 @@ import io
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
-from sqlalchemy import select, update
+from sqlalchemy import desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database, models
+from . import database, models, security
 from .comprehension_service import count_correct, grade_answers
 from .prescription_extraction import ExtractionError, extract_prescription, is_demo_mode
-from .schemas import (ApprovalRejection, ApproveRequest, ComprehensionResultResponse,
-                      ComprehensionSubmission, MedicationRecord, PackageLabelsResponse,
-                      PrescriptionRecord, ReviewRequest, VisualPlanResponse)
+from .schemas import (ApprovalRejection, ApproveRequest, AuthResponse,
+                      ComprehensionResultResponse, ComprehensionSubmission,
+                      LoginRequest, MedicationRecord, PackageLabelsResponse,
+                      PatientMedicine, PatientMedicineSlot, PatientPlanResponse,
+                      PatientPrescription, PrescriptionRecord, ReviewRequest,
+                      SignupRequest, UserPublic, VisualPlanResponse)
 from .visual_plan_service import build_plan_items, find_blocking_reasons, staff_notices
 
 router = APIRouter(prefix="/api")
@@ -45,6 +48,32 @@ def to_record(p: models.Prescription) -> PrescriptionRecord:
         blocking_reasons=find_blocking_reasons(medicines) if has_data else [],
         reviewed_by=p.reviewed_by, approved_by=p.approved_by, approved_at=p.approved_at,
     )
+
+
+def user_public(user: models.User) -> UserPublic:
+    return UserPublic(
+        id=user.id, name=user.name, phone=user.phone, role=user.role,
+        permissions=sorted(security.permissions_for(user.role)),
+        created_at=user.created_at,
+    )
+
+
+def get_or_create_patient(db: Session, phone: str, name: str | None = None) -> models.Patient | None:
+    """Link a prescription to the patient whose phone number staff entered."""
+    normalized = security.normalize_phone(phone)
+    if not normalized:
+        return None
+    if not security.valid_phone(normalized):
+        raise HTTPException(422, "Enter the patient's phone number as 10 to 15 digits.")
+    patient = db.scalar(select(models.Patient).where(models.Patient.phone == normalized))
+    if patient is None:
+        patient = models.Patient(phone=normalized, name=(name or "").strip() or None)
+        db.add(patient)
+        db.commit()
+    elif name and name.strip() and patient.name != name.strip():
+        patient.name = name.strip()
+        db.commit()
+    return patient
 
 
 def check_version(p: models.Prescription, expected: int) -> None:
@@ -101,8 +130,91 @@ def health():
     return {"status": "ok", "extraction_mode": "demo" if is_demo_mode() else "gemini"}
 
 
+# --- Accounts and roles -----------------------------------------------------
+@router.post("/auth/signup", response_model=AuthResponse, status_code=201)
+def signup(body: SignupRequest, db: Session = Depends(database.get_db)):
+    """Create a staff account. New accounts are never a patient account."""
+    phone = security.normalize_phone(body.phone)
+    if not security.valid_phone(phone):
+        raise HTTPException(422, "Enter a phone number with 10 to 15 digits.")
+    existing = db.scalar(select(models.User).where(models.User.phone == phone))
+    if existing is not None:
+        raise HTTPException(409, "An account with this phone number already exists. Log in instead.")
+    if body.role not in security.ROLES:
+        raise HTTPException(422, "Role must be 'pharmacist' or 'caregiver'.")
+    user = models.User(
+        name=body.name.strip(), phone=phone, role=body.role,
+        password_hash=security.hash_password(body.password),
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "An account with this phone number already exists. Log in instead.")
+    return AuthResponse(token=security.create_token(user), user=user_public(user))
+
+
+@router.post("/auth/login", response_model=AuthResponse)
+def login(body: LoginRequest, db: Session = Depends(database.get_db)):
+    phone = security.normalize_phone(body.phone)
+    user = db.scalar(select(models.User).where(models.User.phone == phone))
+    # One message for both cases, so the reply does not reveal which accounts exist.
+    if user is None or not security.verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Phone number and password do not match an account.")
+    return AuthResponse(token=security.create_token(user), user=user_public(user))
+
+
+@router.get("/auth/me", response_model=UserPublic)
+def me(user: models.User = Depends(security.get_current_user)):
+    return user_public(user)
+
+
+# --- Patient-facing view ----------------------------------------------------
+@router.get("/patients/{phone}/medicines", response_model=PatientPlanResponse)
+def patient_medicines(phone: str, db: Session = Depends(database.get_db)):
+    """Public: a patient opens the app, enters their number, and sees their
+    medicines and timings. Only pharmacist-approved records are returned, and
+    no staff-only fields (record IDs, warnings, confidence) are exposed."""
+    normalized = security.normalize_phone(phone)
+    if not security.valid_phone(normalized):
+        raise HTTPException(422, "Enter the phone number your pharmacy saved (10 to 15 digits).")
+    patient = db.scalar(select(models.Patient).where(models.Patient.phone == normalized))
+    if patient is None:
+        return PatientPlanResponse(patient_phone=normalized, patient_name=None, prescriptions=[])
+    rows = db.scalars(
+        select(models.Prescription)
+        .where(models.Prescription.patient_id == patient.id,
+               models.Prescription.status.in_(APPROVED_STATES))
+        .order_by(desc(models.Prescription.approved_at))
+    ).all()
+    prescriptions = []
+    for row in rows:
+        medicines = [
+            PatientMedicine(
+                medicine_id=m.medicine_id, medicine_name=m.medicine_name, strength=m.strength,
+                dose_units=m.dose_units, dose_unit=m.dose_unit,
+                schedule=[PatientMedicineSlot(time_of_day=s.time_of_day, exact_time=s.exact_time,
+                                              food_relation=s.food_relation) for s in m.schedule],
+                duration_days=m.duration_days, special_instructions=m.special_instructions,
+            )
+            for m in medicine_records(row)
+        ]
+        if not medicines:
+            continue
+        prescriptions.append(PatientPrescription(
+            prescription_id=row.id, approved_at=row.approved_at,
+            approved_by=row.approved_by, medicines=medicines,
+        ))
+    return PatientPlanResponse(patient_phone=patient.phone, patient_name=patient.name,
+                               prescriptions=prescriptions)
+
+
 @router.post("/prescriptions/upload", response_model=PrescriptionRecord, status_code=201)
-def upload(file: UploadFile = File(...), db: Session = Depends(database.get_db)):
+def upload(file: UploadFile = File(...), patient_phone: str | None = Form(default=None),
+           patient_name: str | None = Form(default=None),
+           db: Session = Depends(database.get_db),
+           user: models.User = Depends(security.require_permission("prescriptions:create"))):
     data = file.file.read(database.MAX_UPLOAD_BYTES + 1)
     if not data:
         raise HTTPException(400, "The file is empty.")
@@ -114,7 +226,10 @@ def upload(file: UploadFile = File(...), db: Session = Depends(database.get_db))
     database.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     (database.UPLOAD_DIR / filename).write_bytes(data)
 
-    p = models.Prescription(stored_filename=filename, mime_type=mime_type, medicines=[], warnings=[])
+    p = models.Prescription(stored_filename=filename, mime_type=mime_type, medicines=[], warnings=[],
+                            uploaded_by=user.id)
+    patient = get_or_create_patient(db, patient_phone) if patient_phone else None
+    p.patient_id = patient.id if patient else None
     db.add(p)
     db.commit()
     return to_record(p)
@@ -122,7 +237,8 @@ def upload(file: UploadFile = File(...), db: Session = Depends(database.get_db))
 
 @router.post("/prescriptions/{prescription_id}/extract", response_model=PrescriptionRecord)
 def extract(prescription_id: str, demo_scenario: Literal["clear", "unclear"] = "clear",
-            db: Session = Depends(database.get_db)):
+            db: Session = Depends(database.get_db),
+            _user: models.User = Depends(security.require_permission("prescriptions:create"))):
     p = get_prescription(db, prescription_id)
     # Claim the record in one step, so two clicks cannot run two extractions.
     claimed = db.execute(
@@ -153,12 +269,14 @@ def extract(prescription_id: str, demo_scenario: Literal["clear", "unclear"] = "
 
 
 @router.get("/prescriptions/{prescription_id}", response_model=PrescriptionRecord)
-def read_prescription(prescription_id: str, db: Session = Depends(database.get_db)):
+def read_prescription(prescription_id: str, db: Session = Depends(database.get_db),
+                      _user: models.User = Depends(security.require_permission("prescriptions:read"))):
     return to_record(get_prescription(db, prescription_id))
 
 
 @router.put("/prescriptions/{prescription_id}/review", response_model=PrescriptionRecord)
-def review(prescription_id: str, body: ReviewRequest, db: Session = Depends(database.get_db)):
+def review(prescription_id: str, body: ReviewRequest, db: Session = Depends(database.get_db),
+           user: models.User = Depends(security.require_permission("prescriptions:review"))):
     p = get_prescription(db, prescription_id)
     if p.status not in REVIEWABLE_STATES:
         raise HTTPException(409, f"Cannot review while status is '{p.status}'. Extract first.")
@@ -190,6 +308,9 @@ def review(prescription_id: str, body: ReviewRequest, db: Session = Depends(data
     if body.action == "save":
         p.status = "needs_review"
     else:
+        # Only a pharmacist may sign a review off; caregivers save corrections.
+        if "prescriptions:verify" not in security.permissions_for(user.role):
+            raise HTTPException(403, "Only a pharmacist can verify a prescription. Your corrections were not saved — use Save Draft Corrections.")
         p.status = "blocked" if find_blocking_reasons(medicines) else "verified"
 
     # Any change makes earlier plans and labels unusable.
@@ -202,7 +323,8 @@ def review(prescription_id: str, body: ReviewRequest, db: Session = Depends(data
 
 @router.post("/prescriptions/{prescription_id}/approve", response_model=PrescriptionRecord,
              responses={409: {"model": ApprovalRejection}})
-def approve(prescription_id: str, body: ApproveRequest, db: Session = Depends(database.get_db)):
+def approve(prescription_id: str, body: ApproveRequest, db: Session = Depends(database.get_db),
+            user: models.User = Depends(security.require_permission("prescriptions:approve"))):
     p = get_prescription(db, prescription_id)
     check_version(p, body.expected_version)
     if p.status in APPROVED_STATES:
@@ -221,14 +343,15 @@ def approve(prescription_id: str, body: ApproveRequest, db: Session = Depends(da
         return JSONResponse(status_code=409, content=rejection.model_dump())
 
     p.status = "approved"
-    p.approved_by = body.approved_by
+    p.approved_by = f"{user.name} ({user.role})"
     p.approved_at = models.now_iso()
     db.commit()
     return to_record(p)
 
 
 @router.post("/prescriptions/{prescription_id}/generate-plan", response_model=VisualPlanResponse)
-def generate_plan(prescription_id: str, db: Session = Depends(database.get_db)):
+def generate_plan(prescription_id: str, db: Session = Depends(database.get_db),
+                  _user: models.User = Depends(security.require_permission("prescriptions:read"))):
     p = get_prescription(db, prescription_id)
     if p.status not in APPROVED_STATES:
         raise HTTPException(409, f"A plan needs an approved prescription; status is '{p.status}'.")
@@ -249,12 +372,14 @@ def generate_plan(prescription_id: str, db: Session = Depends(database.get_db)):
 
 
 @router.get("/prescriptions/{prescription_id}/visual-plan", response_model=VisualPlanResponse)
-def visual_plan(prescription_id: str, db: Session = Depends(database.get_db)):
+def visual_plan(prescription_id: str, db: Session = Depends(database.get_db),
+                _user: models.User = Depends(security.require_permission("prescriptions:read"))):
     return plan_response(*require_plan(db, prescription_id))
 
 
 @router.get("/prescriptions/{prescription_id}/package-labels", response_model=PackageLabelsResponse)
-def package_labels(prescription_id: str, db: Session = Depends(database.get_db)):
+def package_labels(prescription_id: str, db: Session = Depends(database.get_db),
+                   _user: models.User = Depends(security.require_permission("prescriptions:read"))):
     p, plan = require_plan(db, prescription_id)
     names = {m.medicine_id: m for m in medicine_records(p)}
     labels = [
@@ -308,7 +433,8 @@ def submit_comprehension(body: ComprehensionSubmission, db: Session = Depends(da
 
 @router.get("/comprehension/results/{prescription_id}",
             response_model=list[ComprehensionResultResponse])
-def comprehension_results(prescription_id: str, db: Session = Depends(database.get_db)):
+def comprehension_results(prescription_id: str, db: Session = Depends(database.get_db),
+                          _user: models.User = Depends(security.require_permission("prescriptions:read"))):
     """Staff view. Includes results from older versions; check prescription_version."""
     get_prescription(db, prescription_id)
     rows = db.scalars(
