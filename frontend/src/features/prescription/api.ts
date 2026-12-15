@@ -1,3 +1,4 @@
+import { getStoredToken } from "../auth/authClient";
 import type {
   ApprovalRejectionError,
   HealthCheckResponse,
@@ -70,6 +71,8 @@ export function uploadPrescription(
   options: {
     useLocalDemo: boolean;
     demoPresetKey?: string;
+    patientPhone?: string | null;
+    patientName?: string | null;
     onProgress?: (percent: number) => void;
   }
 ): Promise<UploadPrescriptionResponse> {
@@ -89,6 +92,10 @@ export function uploadPrescription(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}/api/prescriptions/upload`);
+    const token = getStoredToken();
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && options.onProgress) {
@@ -129,6 +136,12 @@ export function uploadPrescription(
 
     const formData = new FormData();
     formData.append("file", file);
+    if (options.patientPhone && options.patientPhone.trim()) {
+      formData.append("patient_phone", options.patientPhone.trim());
+    }
+    if (options.patientName && options.patientName.trim()) {
+      formData.append("patient_name", options.patientName.trim());
+    }
     xhr.send(formData);
   });
 }
@@ -235,10 +248,12 @@ export async function approvePrescription(
 }
 
 async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
+  const token = getStoredToken();
   const response = await fetch(url, {
     ...init,
     headers: {
       Accept: "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init.headers || {}),
     },
   });

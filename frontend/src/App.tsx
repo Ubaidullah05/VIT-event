@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  ClipboardList,
   FlaskConical,
   Layers,
+  Pill,
   UserCheck,
 } from "lucide-react";
+import { AuthAccess } from "./features/auth/AuthAccess";
+import { AuthProvider, useAuth } from "./features/auth/AuthProvider";
+import { PatientPortal } from "./features/patient-portal/PatientPortal";
 import { PatientIndependentUse } from "./features/patient-guide/PatientIndependentUse";
 import { PrescriptionWorkflow } from "./features/prescription/PrescriptionWorkflow";
 import type { PrescriptionRecord } from "./features/prescription/types";
@@ -13,7 +18,11 @@ import VisualMedicationPlan from "./features/visual-plan/VisualMedicationPlan";
 import { mapPrescriptionRecord } from "./features/visual-plan/fromPrescriptionRecord";
 import { buildPlan } from "./features/visual-plan/plan";
 
-type WorkspaceRoute = "staff" | "visual_plan" | "patient_guide";
+type WorkspaceRoute =
+  | "patient_home"
+  | "staff"
+  | "visual_plan"
+  | "patient_guide";
 
 const SYNTHETIC_DEMO_APPROVED_PLAN: PrescriptionRecord = {
   id: "rx-demo-approved-sample",
@@ -77,10 +86,19 @@ const SYNTHETIC_DEMO_APPROVED_PLAN: PrescriptionRecord = {
   ],
 };
 
-export function App() {
+function AppContent() {
+  const { user } = useAuth();
   const [approvedForPlan, setApprovedForPlan] =
     useState<PrescriptionRecord | null>(null);
-  const [route, setRoute] = useState<WorkspaceRoute>("staff");
+  const [route, setRoute] = useState<WorkspaceRoute>("patient_home");
+
+  useEffect(() => {
+    if (user && route === "patient_home") {
+      setRoute("staff");
+    } else if (!user && route === "staff") {
+      setRoute("patient_home");
+    }
+  }, [user, route]);
 
   const activePatientRecord = approvedForPlan ?? SYNTHETIC_DEMO_APPROVED_PLAN;
   const member4Resolved = (() => {
@@ -90,59 +108,99 @@ export function App() {
 
   return (
     <>
-      {route === "staff" && (
+      <header
+        style={{
+          backgroundColor: "#0c2236",
+          color: "#e2e8f0",
+          padding: "0.6rem 1rem",
+          borderBottom: "1px solid #1e4669",
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "0.75rem",
+          fontSize: "0.88rem",
+        }}
+      >
         <div
           style={{
-            backgroundColor: "#0c2236",
-            color: "#e2e8f0",
-            padding: "0.45rem 1.5rem",
-            borderBottom: "1px solid #1e4669",
             display: "flex",
             flexWrap: "wrap",
             alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.75rem",
-            fontSize: "0.84rem",
+            gap: "0.5rem",
           }}
         >
-          <span>
-            <strong>PictaDose Workspace:</strong> Staff Prescription Workflow
-            (Member 1)
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              fontWeight: 700,
+              fontSize: "0.98rem",
+              marginRight: "0.35rem",
+            }}
+          >
+            <Pill size={18} color="#38bdf8" aria-hidden="true" />
+            PictaDose
           </span>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            {approvedForPlan && (
-              <button
-                type="button"
-                className="pd-btn pd-btn--outline pd-btn--sm"
-                onClick={() => setRoute("visual_plan")}
-              >
-                <Layers size={14} aria-hidden="true" />
-                Visual Plan ({approvedForPlan.id})
-              </button>
-            )}
+
+          <button
+            type="button"
+            className={`pd-btn pd-btn--sm ${
+              route === "patient_home" ? "pd-btn--primary" : "pd-btn--outline"
+            }`}
+            onClick={() => setRoute("patient_home")}
+          >
+            My Medicines
+          </button>
+
+          {user && (
             <button
               type="button"
-              className="pd-btn pd-btn--primary pd-btn--sm"
-              onClick={() => setRoute("patient_guide")}
+              className={`pd-btn pd-btn--sm ${
+                route === "staff" ? "pd-btn--primary" : "pd-btn--outline"
+              }`}
+              onClick={() => setRoute("staff")}
             >
-              <UserCheck size={14} aria-hidden="true" />
-              {approvedForPlan
-                ? "Open Patient Independent-Use Check (Member 5)"
-                : "Preview Patient Independent-Use Demo (Member 5)"}
+              <ClipboardList size={14} aria-hidden="true" />
+              Staff Upload &amp; Review
             </button>
-          </div>
+          )}
+
+          {approvedForPlan && (
+            <button
+              type="button"
+              className="pd-btn pd-btn--outline pd-btn--sm"
+              onClick={() => setRoute("visual_plan")}
+            >
+              <Layers size={14} aria-hidden="true" />
+              Visual Plan
+            </button>
+          )}
         </div>
+
+        <div style={{ marginLeft: "auto" }}>
+          <AuthAccess
+            hint={!user ? "Pharmacist / Caregiver:" : undefined}
+          />
+        </div>
+      </header>
+
+      {route === "patient_home" && (
+        <PatientPortal onOpenTeachBack={() => setRoute("patient_guide")} />
       )}
 
-      {/* Keep PrescriptionWorkflow mounted so staff draft/approval state is preserved across views */}
-      <div style={{ display: route === "staff" ? "block" : "none" }}>
-        <PrescriptionWorkflow
-          onOpenVisualPlan={(approvedRecord) => {
-            setApprovedForPlan(approvedRecord);
-            setRoute("visual_plan");
-          }}
-        />
-      </div>
+      {/* Keep PrescriptionWorkflow mounted when signed in so draft state is preserved */}
+      {user && (
+        <div style={{ display: route === "staff" ? "block" : "none" }}>
+          <PrescriptionWorkflow
+            onOpenVisualPlan={(approvedRecord) => {
+              setApprovedForPlan(approvedRecord);
+              setRoute("visual_plan");
+            }}
+          />
+        </div>
+      )}
 
       {route === "visual_plan" && approvedForPlan && (
         <div className="pd-shell">
@@ -220,7 +278,7 @@ export function App() {
           <PatientIndependentUse
             prescription={activePatientRecord}
             visualPlan={member4Resolved}
-            onBackToStaff={() => setRoute("staff")}
+            onBackToStaff={() => setRoute(user ? "staff" : "patient_home")}
             onBackToVisualPlan={
               approvedForPlan ? () => setRoute("visual_plan") : undefined
             }
@@ -228,6 +286,14 @@ export function App() {
         </>
       )}
     </>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   );
 }
 

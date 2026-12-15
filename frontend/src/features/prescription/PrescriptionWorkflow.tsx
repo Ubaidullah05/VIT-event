@@ -20,6 +20,8 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { useAuth } from "../auth/AuthProvider";
+import { isValidPhone, normalizePhone, ROLE_LABELS } from "../auth/authClient";
 import {
   ApiRequestError,
   approvePrescription,
@@ -216,6 +218,12 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
   onOpenVisualPlan,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { user, can } = useAuth();
+  const canVerify = can("prescriptions:verify");
+  const canApprove = can("prescriptions:approve");
+
+  const [patientPhone, setPatientPhone] = useState<string>("");
+  const [patientName, setPatientName] = useState<string>("");
 
   // Backend health & honest demo-mode toggle
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
@@ -333,6 +341,14 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         setFilePreviewUrl(URL.createObjectURL(file));
       }
 
+      const normalizedPhone = normalizePhone(patientPhone);
+      if (!isValidPhone(normalizedPhone)) {
+        setUploadError(
+          "Enter the patient's 10 to 15 digit phone number before uploading."
+        );
+        return;
+      }
+
       resetWorkflowForNewFile();
       setIsUploading(true);
       setUploadProgress(5);
@@ -342,6 +358,8 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         const uploaded = await uploadPrescription(file, {
           useLocalDemo: activeDemo,
           demoPresetKey,
+          patientPhone: normalizedPhone,
+          patientName: patientName.trim() || null,
           onProgress: (pct) => setUploadProgress(pct),
         });
         setRecord({
@@ -365,7 +383,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         setIsUploading(false);
       }
     },
-    [backendOnline, filePreviewUrl, resetWorkflowForNewFile, useLocalDemo]
+    [backendOnline, filePreviewUrl, patientName, patientPhone, resetWorkflowForNewFile, useLocalDemo]
   );
 
   const handleLoadDemoPreset = async (presetKey: string) => {
@@ -477,6 +495,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
           medicines: draftMedicines,
           staff_verified: verifyAndConfirm,
           expected_version: record.version ?? 1,
+          reviewer: user?.name || "staff-reviewer",
         },
         useLocalDemo
       );
@@ -516,7 +535,8 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
       const approved = await approvePrescription(
         record.id,
         useLocalDemo,
-        record.version ?? 1
+        record.version ?? 1,
+        user?.name || "pharmacist-reviewer"
       );
       syncRecordIntoForm(approved);
       setStatusMessage(
@@ -553,6 +573,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
   }, [doseInputText, draftMedicines]);
 
   const canVerifyAndSave =
+    canVerify &&
     Boolean(record) &&
     record?.status !== "uploaded" &&
     record?.status !== "extracting" &&
@@ -563,6 +584,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
     !isExtracting;
 
   const canRequestApproval =
+    canApprove &&
     Boolean(record) &&
     record?.status === "verified" &&
     !hasUnsavedChanges &&
@@ -717,6 +739,61 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                 {selectedFile && (
                   <span className="pd-muted">{formatBytes(selectedFile.size)}</span>
                 )}
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                  gap: "0.75rem",
+                  marginBottom: "0.9rem",
+                }}
+              >
+                <div>
+                  <label
+                    htmlFor="staff-patient-phone"
+                    style={{
+                      display: "block",
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      marginBottom: "0.3rem",
+                    }}
+                  >
+                    Patient Phone Number *
+                  </label>
+                  <input
+                    id="staff-patient-phone"
+                    type="tel"
+                    inputMode="tel"
+                    className="pd-input"
+                    placeholder="e.g. 9876543210"
+                    value={patientPhone}
+                    onChange={(e) => setPatientPhone(e.target.value)}
+                    style={{ fontSize: "16px", minHeight: "44px" }}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="staff-patient-name"
+                    style={{
+                      display: "block",
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      marginBottom: "0.3rem",
+                    }}
+                  >
+                    Patient Name (optional)
+                  </label>
+                  <input
+                    id="staff-patient-name"
+                    type="text"
+                    className="pd-input"
+                    placeholder="e.g. Asha Devi"
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                    style={{ fontSize: "16px", minHeight: "44px" }}
+                  />
+                </div>
               </div>
 
               <label
@@ -1519,6 +1596,20 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                   </div>
 
                   <div className="pd-action-bar">
+                    {user && !canApprove && (
+                      <div className="pd-alert pd-alert--warn" role="status">
+                        <AlertTriangle size={18} aria-hidden="true" />
+                        <div>
+                          <strong>
+                            Signed in as {ROLE_LABELS[user.role]}:
+                          </strong>{" "}
+                          You can upload prescriptions and save draft tablet
+                          details. Only a <strong>Pharmacist</strong> can verify
+                          and approve before the patient sees their medicines.
+                        </div>
+                      </div>
+                    )}
+
                     {localSafety.blockingErrors.length > 0 && (
                       <div className="pd-alert pd-alert--error">
                         <ShieldAlert size={18} aria-hidden="true" />

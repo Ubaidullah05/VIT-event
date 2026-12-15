@@ -1,0 +1,345 @@
+.pp-container {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.pp-hero-card {
+  background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 100%);
+  border: 1px solid #bae6fd;
+  border-radius: 18px;
+  padding: 1.5rem;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.08);
+}
+
+.pp-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  margin-bottom: 0.75rem;
+}
+
+.pp-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.5vw, 1.85rem);
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.pp-subtitle {
+  margin: 0.5rem 0 1.2rem;
+  font-size: 0.96rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.pp-search-form {
+  display: flex;
+  gap: 0.65rem;
+  align-items: stretch;
+}
+
+.pp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.pp-input-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.pp-input-icon {
+  position: absolute;
+  left: 0.85rem;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.pp-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0.65rem 0.9rem 0.65rem 2.5rem;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  font-size: 16px;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.pp-input:focus {
+  outline: 2px solid #0284c7;
+  border-color: #0284c7;
+}
+
+.pp-search-btn {
+  min-height: 48px;
+  padding: 0 1.25rem;
+  border: none;
+  border-radius: 12px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pp-alert {
+  margin-top: 0.9rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+}
+
+.pp-alert--error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.pp-results {
+  margin-top: 1.5rem;
+}
+
+.pp-results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.pp-results-title {
+  margin: 0;
+  font-size: 1.2rem;
+  color: #0f172a;
+}
+
+.pp-results-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.pp-teachback-btn {
+  min-height: 42px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #0284c7;
+  background: #ffffff;
+  color: #0284c7;
+  font-weight: 600;
+  font-size: 0.88rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+
+.pp-empty-card {
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 16px;
+  padding: 2rem 1.25rem;
+  text-align: center;
+  color: #475569;
+}
+
+.pp-empty-icon {
+  color: #94a3b8;
+  margin-bottom: 0.5rem;
+}
+
+.pp-prescription-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.pp-prescription-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.1rem;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.pp-rx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.85rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.pp-rx-tag {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #065f46;
+  background: #d1fae5;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+}
+
+.pp-rx-approver {
+  font-size: 0.82rem;
+  color: #475569;
+}
+
+.pp-med-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.9rem;
+}
+
+.pp-med-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.9rem;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pp-med-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.pp-med-name-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.pp-med-icon {
+  color: #0284c7;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.pp-med-name {
+  margin: 0;
+  font-size: 1.02rem;
+  color: #0f172a;
+}
+
+.pp-med-strength {
+  font-size: 0.84rem;
+  color: #475569;
+}
+
+.pp-dose-pill {
+  background: #0c2236;
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.28rem 0.6rem;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.pp-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.pp-slot-chip {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.5rem 0.7rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pp-slot-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #0f172a;
+  font-size: 0.9rem;
+}
+
+.pp-exact-time {
+  color: #475569;
+  font-size: 0.84rem;
+}
+
+.pp-slot-food {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+}
+
+.pp-med-footer {
+  font-size: 0.83rem;
+  color: #334155;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 0.55rem;
+}
+
+.pp-duration {
+  font-weight: 600;
+}
+
+.pp-special {
+  margin: 0.3rem 0 0;
+  color: #92400e;
+}
+
+@media (max-width: 640px) {
+  .pp-container {
+    padding: 0.85rem 0.75rem 2.5rem;
+  }
+
+  .pp-hero-card {
+    padding: 1.1rem;
+  }
+
+  .pp-search-form {
+    flex-direction: column;
+  }
+
+  .pp-search-btn {
+    width: 100%;
+  }
+
+  .pp-med-grid {
+    grid-template-columns: 1fr;
+  }
+}
