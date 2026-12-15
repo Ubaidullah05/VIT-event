@@ -14,8 +14,10 @@ import {
 } from "../src/features/patient-guide/visualPlanIdentity.ts";
 import {
   BrowserSpeechSynthesisProvider,
+  HybridVoiceTtsProvider,
   buildApprovedMedicationSpeechText,
   buildApprovedPlanSpeechText,
+  synthesizeBackendSpeech,
 } from "../src/features/patient-guide/voiceSupport.ts";
 import { mapPrescriptionRecord } from "../src/features/visual-plan/fromPrescriptionRecord.ts";
 import { buildPlan } from "../src/features/visual-plan/plan.ts";
@@ -182,6 +184,14 @@ test("voice speech text uses only pharmacist-approved fields and fails gracefull
   assert.ok(paraTa.includes("Paracetamol 500 mg: 2 மாத்திரைகள்"));
   assert.ok(paraTa.includes("உணவுக்குப் பின்"));
 
+  const paraHi = buildApprovedMedicationSpeechText(para, "hi-IN");
+  assert.ok(paraHi.includes("Paracetamol 500 mg: 2 गोलियाँ"));
+  assert.ok(paraHi.includes("खाने के बाद"));
+
+  const amoxHi = buildApprovedMedicationSpeechText(amox, "hi-IN");
+  assert.ok(amoxHi.includes("Amoxicillin 500 mg: 1 कैप्सूल"));
+  assert.equal(amoxHi.includes("खाने"), false);
+
   const planEn = buildApprovedPlanSpeechText(SAMPLE_APPROVED_RX, "en-IN", "med-amox");
   assert.equal(planEn, amoxEn);
 
@@ -190,6 +200,34 @@ test("voice speech text uses only pharmacist-approved fields and fails gracefull
   const taAvail = provider.getAvailability("ta-IN");
   assert.equal(taAvail.available, false);
   assert.ok(taAvail.message?.includes("usable without"));
+  const hiAvail = provider.getAvailability("hi-IN");
+  assert.equal(hiAvail.available, false);
+  assert.ok(hiAvail.message?.includes("usable without"));
+});
+
+test("synthesizeBackendSpeech sends short language codes for Tamil and Hindi and strips demo label", async () => {
+  let capturedBody = "";
+  const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    capturedBody = String(init?.body ?? "");
+    return new Response(new Uint8Array([82, 73, 70, 70]), {
+      status: 200,
+      headers: { "Content-Type": "audio/wav" },
+    });
+  }) as typeof fetch;
+
+  const blob = await synthesizeBackendSpeech(
+    "Paracetamol (synthetic demo): 1 गोली, सुबह.",
+    "hi-IN",
+    mockFetch
+  );
+  assert.equal(blob.size, 4);
+  assert.deepEqual(JSON.parse(capturedBody), {
+    text: "Paracetamol: 1 गोली, सुबह.",
+    language: "hi",
+  });
+
+  const hybrid = new HybridVoiceTtsProvider(mockFetch);
+  assert.equal(hybrid.providerName, "hybrid-gemini-and-browser-tts");
 });
 
 test("submitComprehensionResult treats backend response as source of truth and never fakes save", async () => {

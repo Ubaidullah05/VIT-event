@@ -3,9 +3,10 @@ import io
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image
+from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,8 +18,10 @@ from .schemas import (ApprovalRejection, ApproveRequest, AuthResponse,
                       ComprehensionResultResponse, ComprehensionSubmission,
                       LoginRequest, MedicationRecord, PackageLabelsResponse,
                       PatientMedicine, PatientMedicineSlot, PatientPlanResponse,
-                      PatientPrescription, PrescriptionRecord, ReviewRequest,
-                      SignupRequest, UserPublic, VisualPlanResponse)
+                      PatientPrescription, PrescriptionRecord,
+                      PrescriptionSummary, ReviewRequest, SignupRequest,
+                      UserPublic, VisualPlanResponse)
+from .tts_service import TtsError, synthesize_speech
 from .visual_plan_service import build_plan_items, find_blocking_reasons, staff_notices
 
 router = APIRouter(prefix="/api")
@@ -39,11 +42,14 @@ def medicine_records(p: models.Prescription) -> list[MedicationRecord]:
     return [MedicationRecord(**m) for m in p.medicines]
 
 
-def to_record(p: models.Prescription) -> PrescriptionRecord:
+def to_record(p: models.Prescription, db: Session | None = None) -> PrescriptionRecord:
     medicines = medicine_records(p)
     has_data = p.status not in ("uploaded", "extracting")
+    patient = db.get(models.Patient, p.patient_id) if (db is not None and p.patient_id) else None
     return PrescriptionRecord(
         id=p.id, status=p.status, version=p.version, extraction_mode=p.extraction_mode,
+        patient_phone=patient.phone if patient else None,
+        patient_name=patient.name if patient else None,
         medicines=medicines, warnings=p.warnings,
         blocking_reasons=find_blocking_reasons(medicines) if has_data else [],
         reviewed_by=p.reviewed_by, approved_by=p.approved_by, approved_at=p.approved_at,
@@ -210,6 +216,35 @@ def patient_medicines(phone: str, db: Session = Depends(database.get_db)):
                                prescriptions=prescriptions)
 
 
+@router.get("/prescriptions", response_model=list[PrescriptionSummary])
+def list_prescriptions(db: Session = Depends(database.get_db),
+                       _user: models.User = Depends(security.require_permission("prescriptions:read"))):
+    """Staff queue: lists uploaded and reviewed prescriptions so pharmacists can verify caregiver drafts."""
+    rows = db.scalars(
+        select(models.Prescription).order_by(desc(models.Prescription.created_at)).limit(50)
+    ).all()
+    patient_ids = {r.patient_id for r in rows if r.patient_id}
+    patients = (
+        {p.id: p for p in db.scalars(select(models.Patient).where(models.Patient.id.in_(patient_ids))).all()}
+        if patient_ids else {}
+    )
+    return [
+        PrescriptionSummary(
+            id=r.id,
+            status=r.status,
+            version=r.version,
+            patient_phone=patients[r.patient_id].phone if r.patient_id in patients else None,
+            patient_name=patients[r.patient_id].name if r.patient_id in patients else None,
+            medicines_count=len(r.medicines or []),
+            reviewed_by=r.reviewed_by,
+            approved_by=r.approved_by,
+            approved_at=r.approved_at,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
 @router.post("/prescriptions/upload", response_model=PrescriptionRecord, status_code=201)
 def upload(file: UploadFile = File(...), patient_phone: str | None = Form(default=None),
            patient_name: str | None = Form(default=None),
@@ -228,11 +263,11 @@ def upload(file: UploadFile = File(...), patient_phone: str | None = Form(defaul
 
     p = models.Prescription(stored_filename=filename, mime_type=mime_type, medicines=[], warnings=[],
                             uploaded_by=user.id)
-    patient = get_or_create_patient(db, patient_phone) if patient_phone else None
+    patient = get_or_create_patient(db, patient_phone, patient_name) if patient_phone else None
     p.patient_id = patient.id if patient else None
     db.add(p)
     db.commit()
-    return to_record(p)
+    return to_record(p, db)
 
 
 @router.post("/prescriptions/{prescription_id}/extract", response_model=PrescriptionRecord)
@@ -265,13 +300,13 @@ def extract(prescription_id: str, demo_scenario: Literal["clear", "unclear"] = "
     p.extraction_mode = result.mode
     p.status = "needs_review"  # never "approved"
     db.commit()
-    return to_record(p)
+    return to_record(p, db)
 
 
 @router.get("/prescriptions/{prescription_id}", response_model=PrescriptionRecord)
 def read_prescription(prescription_id: str, db: Session = Depends(database.get_db),
                       _user: models.User = Depends(security.require_permission("prescriptions:read"))):
-    return to_record(get_prescription(db, prescription_id))
+    return to_record(get_prescription(db, prescription_id), db)
 
 
 @router.put("/prescriptions/{prescription_id}/review", response_model=PrescriptionRecord)
@@ -318,7 +353,7 @@ def review(prescription_id: str, body: ReviewRequest, db: Session = Depends(data
                .where(models.VisualPlan.prescription_id == p.id)
                .values(is_valid=False))
     db.commit()
-    return to_record(p)
+    return to_record(p, db)
 
 
 @router.post("/prescriptions/{prescription_id}/approve", response_model=PrescriptionRecord,
@@ -328,7 +363,7 @@ def approve(prescription_id: str, body: ApproveRequest, db: Session = Depends(da
     p = get_prescription(db, prescription_id)
     check_version(p, body.expected_version)
     if p.status in APPROVED_STATES:
-        return to_record(p)  # already approved: calling twice is harmless
+        return to_record(p, db)  # already approved: calling twice is harmless
 
     medicines = medicine_records(p)
     has_data = p.status not in ("uploaded", "extracting")
@@ -346,7 +381,7 @@ def approve(prescription_id: str, body: ApproveRequest, db: Session = Depends(da
     p.approved_by = f"{user.name} ({user.role})"
     p.approved_at = models.now_iso()
     db.commit()
-    return to_record(p)
+    return to_record(p, db)
 
 
 @router.post("/prescriptions/{prescription_id}/generate-plan", response_model=VisualPlanResponse)
@@ -443,3 +478,28 @@ def comprehension_results(prescription_id: str, db: Session = Depends(database.g
         .order_by(models.ComprehensionResult.created_at)
     ).all()
     return [result_response(r) for r in rows]
+
+
+class PatientSpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    language: Literal["en", "hi", "ta", "en-IN", "hi-IN", "ta-IN"]
+
+
+@router.post("/patient-tts")
+def patient_tts(body: PatientSpeechRequest):
+    """Generate spoken WAV audio for patient medicine instructions (en/hi/ta)."""
+    try:
+        wav = synthesize_speech(body.text, body.language)
+    except TtsError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.message,
+                "error": {"code": exc.code, "message": exc.message},
+            },
+        )
+    return Response(
+        content=wav,
+        media_type="audio/wav",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )

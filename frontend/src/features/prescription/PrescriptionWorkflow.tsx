@@ -9,7 +9,11 @@ import {
   FileImage,
   FileText,
   FlaskConical,
+  HeartHandshake,
+  ListChecks,
   Loader2,
+  LogIn,
+  Phone,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -20,11 +24,15 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { useLanguage } from "../i18n";
 import {
   ApiRequestError,
   approvePrescription,
   checkBackendHealth,
   extractPrescription,
+  getPrescription,
+  hasPermission,
+  listPrescriptions,
   submitPrescriptionReview,
   uploadPrescription,
 } from "./api";
@@ -40,11 +48,18 @@ import type {
   MedicationScheduleEntry,
   PrescriptionRecord,
   PrescriptionStatus,
+  PrescriptionSummary,
   TimeOfDay,
+  UserPublic,
 } from "./types";
 import "./PrescriptionWorkflow.css";
 
 interface PrescriptionWorkflowProps {
+  currentUser?: UserPublic | null;
+  useLocalDemo?: boolean;
+  onLocalDemoChange?: (next: boolean) => void;
+  onRequireAuth?: () => void;
+  onAuthExpired?: () => void;
   onOpenVisualPlan?: (record: PrescriptionRecord) => void;
 }
 
@@ -58,21 +73,6 @@ const ACCEPTED_MIME_TYPES = new Set([
 const ACCEPTED_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp", ".pdf"];
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024;
 const LOW_CONFIDENCE_THRESHOLD = 0.8;
-
-const TIME_OF_DAY_OPTIONS: { value: TimeOfDay; label: string }[] = [
-  { value: "morning", label: "Morning" },
-  { value: "midday", label: "Midday" },
-  { value: "evening", label: "Evening" },
-  { value: "bedtime", label: "Bedtime" },
-];
-
-const FOOD_RELATION_OPTIONS: { value: FoodRelation; label: string }[] = [
-  { value: "unknown", label: "Unknown / Not stated" },
-  { value: "before", label: "Before food" },
-  { value: "with", label: "With food" },
-  { value: "after", label: "After food" },
-  { value: "none", label: "No food requirement" },
-];
 
 function isSupportedPrescriptionFile(file: File): boolean {
   if (ACCEPTED_MIME_TYPES.has(file.type)) {
@@ -151,10 +151,11 @@ function StatusBadge({ status }: { status: PrescriptionStatus }) {
         </span>
       );
     case "approved":
+    case "plan_generated":
       return (
         <span className="pd-badge pd-badge--approved" role="status">
           <BadgeCheck size={15} aria-hidden="true" />
-          Approved
+          {status === "plan_generated" ? "Plan generated" : "Approved"}
         </span>
       );
   }
@@ -213,14 +214,39 @@ function ConfidencePill({
 }
 
 export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
+  currentUser = null,
+  useLocalDemo: controlledDemo,
+  onLocalDemoChange,
+  onRequireAuth,
+  onAuthExpired,
   onOpenVisualPlan,
 }) => {
+  const { t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Backend health & honest demo-mode toggle
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [backendError, setBackendError] = useState<string | null>(null);
-  const [useLocalDemo, setUseLocalDemo] = useState<boolean>(false);
+  const [internalDemo, setInternalDemo] = useState<boolean>(false);
+  const useLocalDemo = controlledDemo ?? internalDemo;
+  const setUseLocalDemo = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved =
+        typeof next === "function" ? next(useLocalDemo) : next;
+      if (onLocalDemoChange) {
+        onLocalDemoChange(resolved);
+      } else {
+        setInternalDemo(resolved);
+      }
+    },
+    [onLocalDemoChange, useLocalDemo]
+  );
+
+  // Patient linking & staff queue
+  const [patientPhone, setPatientPhone] = useState("");
+  const [patientName, setPatientName] = useState("");
+  const [queueItems, setQueueItems] = useState<PrescriptionSummary[]>([]);
+  const [isLoadingQueue, setIsLoadingQueue] = useState(false);
 
   // Selected file & preview state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -245,6 +271,31 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
   const [rejectionReasons, setRejectionReasons] = useState<string[]>([]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const canVerify = currentUser
+    ? hasPermission(currentUser, "prescriptions:verify")
+    : true;
+  const canApprove = currentUser
+    ? hasPermission(currentUser, "prescriptions:approve")
+    : true;
+
+  const refreshQueue = useCallback(async () => {
+    if (!currentUser && !useLocalDemo) {
+      setQueueItems([]);
+      return;
+    }
+    setIsLoadingQueue(true);
+    try {
+      const items = await listPrescriptions(useLocalDemo);
+      setQueueItems(items);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        onAuthExpired?.();
+      }
+    } finally {
+      setIsLoadingQueue(false);
+    }
+  }, [currentUser, onAuthExpired, useLocalDemo]);
+
   const refreshHealth = useCallback(async () => {
     const result = await checkBackendHealth();
     setBackendOnline(result.online);
@@ -252,11 +303,15 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
     if (result.online) {
       setUseLocalDemo(false);
     }
-  }, []);
+  }, [setUseLocalDemo]);
 
   useEffect(() => {
     void refreshHealth();
   }, [refreshHealth]);
+
+  useEffect(() => {
+    void refreshQueue();
+  }, [refreshQueue]);
 
   useEffect(() => {
     return () => {
@@ -268,6 +323,12 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
 
   const syncRecordIntoForm = useCallback((nextRecord: PrescriptionRecord) => {
     setRecord(nextRecord);
+    if (nextRecord.patient_phone) {
+      setPatientPhone(nextRecord.patient_phone);
+    }
+    if (nextRecord.patient_name) {
+      setPatientName(nextRecord.patient_name);
+    }
     const cloned = structuredClone(nextRecord.medicines);
     setDraftMedicines(cloned);
     const initialDoseText: Record<string, string> = {};
@@ -278,9 +339,36 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
     setDoseInputText(initialDoseText);
     setHasUnsavedChanges(false);
     setStaffVerifiedCheck(
-      nextRecord.status === "verified" || nextRecord.status === "approved"
+      nextRecord.status === "verified" ||
+        nextRecord.status === "approved" ||
+        nextRecord.status === "plan_generated"
     );
   }, []);
+
+  const handleOpenFromQueue = async (summaryId: string) => {
+    setActionError(null);
+    setRejectionReasons([]);
+    setStatusMessage(null);
+    try {
+      const loaded = await getPrescription(summaryId, useLocalDemo);
+      setSelectedFile(null);
+      setFilePreviewUrl(null);
+      setUploadProgress(0);
+      syncRecordIntoForm(loaded);
+      setStatusMessage(
+        `Loaded prescription ${loaded.id}${
+          loaded.patient_phone ? ` for patient ${loaded.patient_phone}` : ""
+        }.`
+      );
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        onAuthExpired?.();
+      }
+      setActionError(
+        err instanceof Error ? err.message : "Could not load prescription."
+      );
+    }
+  };
 
   const resetWorkflowForNewFile = useCallback(() => {
     setRecord(null);
@@ -322,6 +410,26 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         return;
       }
 
+      const activeDemo = Boolean(demoPresetKey) || useLocalDemo;
+      if (!activeDemo && !currentUser) {
+        setUploadError(
+          "Please sign in as a Pharmacist or Caregiver from the top-right corner before uploading."
+        );
+        onRequireAuth?.();
+        return;
+      }
+
+      const normalizedPatientPhone = patientPhone.replace(/\D/g, "");
+      if (
+        normalizedPatientPhone.length > 0 &&
+        (normalizedPatientPhone.length < 10 || normalizedPatientPhone.length > 15)
+      ) {
+        setUploadError(
+          "Patient phone number must be 10 to 15 digits (or leave blank if unknown)."
+        );
+        return;
+      }
+
       if (filePreviewUrl && filePreviewUrl.startsWith("blob:")) {
         URL.revokeObjectURL(filePreviewUrl);
       }
@@ -338,24 +446,37 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
       setUploadProgress(5);
 
       try {
-        const activeDemo = Boolean(demoPresetKey) || useLocalDemo;
         const uploaded = await uploadPrescription(file, {
           useLocalDemo: activeDemo,
           demoPresetKey,
+          patientPhone: normalizedPatientPhone || undefined,
+          patientName: patientName.trim() || undefined,
           onProgress: (pct) => setUploadProgress(pct),
         });
         setRecord({
           id: uploaded.id,
           status: uploaded.status,
+          version: uploaded.version ?? 1,
           extraction_mode: activeDemo ? "demo" : null,
+          patient_phone:
+            uploaded.patient_phone ?? (normalizedPatientPhone || null),
+          patient_name: uploaded.patient_name ?? (patientName.trim() || null),
           medicines: [],
           warnings: [],
           approved_at: null,
         });
+        void refreshQueue();
         setStatusMessage(
-          `Prescription uploaded (ID: ${uploaded.id}). Ready to run extraction.`
+          `Prescription uploaded (ID: ${uploaded.id})${
+            normalizedPatientPhone
+              ? ` for patient ${normalizedPatientPhone}`
+              : ""
+          }. Ready to run extraction.`
         );
       } catch (err) {
+        if (err instanceof ApiRequestError && err.status === 401) {
+          onAuthExpired?.();
+        }
         const message =
           err instanceof Error
             ? err.message
@@ -365,7 +486,18 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         setIsUploading(false);
       }
     },
-    [backendOnline, filePreviewUrl, resetWorkflowForNewFile, useLocalDemo]
+    [
+      backendOnline,
+      currentUser,
+      filePreviewUrl,
+      onAuthExpired,
+      onRequireAuth,
+      patientName,
+      patientPhone,
+      refreshQueue,
+      resetWorkflowForNewFile,
+      useLocalDemo,
+    ]
   );
 
   const handleLoadDemoPreset = async (presetKey: string) => {
@@ -392,6 +524,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
     try {
       const extracted = await extractPrescription(record.id, useLocalDemo);
       syncRecordIntoForm(extracted);
+      void refreshQueue();
       setStatusMessage(
         extracted.extraction_mode === "gemini"
           ? "Extraction completed via Gemini. Review every medicine field before verifying."
@@ -477,13 +610,15 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
           medicines: draftMedicines,
           staff_verified: verifyAndConfirm,
           expected_version: record.version ?? 1,
+          reviewer: currentUser?.name,
         },
         useLocalDemo
       );
       syncRecordIntoForm(updated);
+      void refreshQueue();
       if (updated.status === "verified") {
         setStatusMessage(
-          "Staff corrections and verification saved. Prescription is ready for backend approval."
+          "Staff corrections and verification saved. Prescription is ready for pharmacist approval."
         );
       } else if (updated.status === "blocked") {
         setActionError(
@@ -491,10 +626,15 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
         );
       } else {
         setStatusMessage(
-          "Corrections saved. Complete review confirmation when ready to verify."
+          currentUser?.role === "caregiver"
+            ? "Draft corrections saved. A Pharmacist can now review, verify, and approve this prescription."
+            : "Corrections saved. Complete review confirmation when ready to verify."
         );
       }
     } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        onAuthExpired?.();
+      }
       setActionError(
         err instanceof Error
           ? err.message
@@ -516,14 +656,21 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
       const approved = await approvePrescription(
         record.id,
         useLocalDemo,
-        record.version ?? 1
+        record.version ?? 1,
+        currentUser?.name
       );
       syncRecordIntoForm(approved);
+      void refreshQueue();
       setStatusMessage(
-        "Backend confirmed clinical approval. Visual medication plan and package labels are now unlocked."
+        approved.patient_phone
+          ? `Approved! Patient (${approved.patient_phone}) can now view these medicines and timings on the starting interface.`
+          : "Backend confirmed clinical approval. Visual medication plan and package labels are now unlocked."
       );
     } catch (err) {
       if (err instanceof ApiRequestError) {
+        if (err.status === 401) {
+          onAuthExpired?.();
+        }
         setActionError(err.message);
         if (err.rejection?.reasons && err.rejection.reasons.length > 0) {
           setRejectionReasons(err.rejection.reasons);
@@ -554,6 +701,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
 
   const canVerifyAndSave =
     Boolean(record) &&
+    canVerify &&
     record?.status !== "uploaded" &&
     record?.status !== "extracting" &&
     staffVerifiedCheck &&
@@ -564,6 +712,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
 
   const canRequestApproval =
     Boolean(record) &&
+    canApprove &&
     record?.status === "verified" &&
     !hasUnsavedChanges &&
     localSafety.blockingErrors.length === 0 &&
@@ -575,7 +724,8 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
   const currentStepIndex = useMemo(() => {
     if (!record) return 0; // Upload
     if (record.status === "uploaded" || record.status === "extracting") return 1; // Extract
-    if (record.status === "approved") return 6; // Continue
+    if (record.status === "approved" || record.status === "plan_generated")
+      return 6; // Continue
     if (record.status === "verified" && !hasUnsavedChanges) return 5; // Approve
     if (hasUnsavedChanges) return 3; // Correct
     if (staffVerifiedCheck && localSafety.blockingErrors.length === 0) return 4; // Verify
@@ -583,13 +733,28 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
   }, [hasUnsavedChanges, localSafety.blockingErrors.length, record, staffVerifiedCheck]);
 
   const journeySteps = [
-    "Upload",
-    "Extract",
-    "Review",
-    "Correct",
-    "Verify",
-    "Approve",
-    "Continue",
+    t.staffWorkflow.stepUpload,
+    t.staffWorkflow.stepExtract,
+    t.staffWorkflow.stepReview,
+    t.staffWorkflow.stepEdit,
+    t.staffWorkflow.stepVerify,
+    t.staffWorkflow.stepApprove,
+    t.staffWorkflow.stepVisualPlan,
+  ];
+
+  const timeOfDayOptions: { value: TimeOfDay; label: string }[] = [
+    { value: "morning", label: t.common.morning },
+    { value: "midday", label: t.common.midday },
+    { value: "evening", label: t.common.evening },
+    { value: "bedtime", label: t.common.bedtime },
+  ];
+
+  const foodRelationOptions: { value: FoodRelation; label: string }[] = [
+    { value: "unknown", label: t.common.checkFoodTiming },
+    { value: "before", label: t.common.beforeFood },
+    { value: "with", label: t.common.withFood },
+    { value: "after", label: t.common.afterFood },
+    { value: "none", label: t.common.noFoodRequirement },
   ];
 
   const isPdfFile =
@@ -605,13 +770,8 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
               <ShieldCheck size={22} />
             </div>
             <div>
-              <h1 className="pd-brand-title">
-                PictaDose — Staff Prescription Review
-              </h1>
-              <p className="pd-brand-sub">
-                Verify extracted instructions before generating a text-free
-                patient plan
-              </p>
+              <h1 className="pd-brand-title">{t.staffWorkflow.topbarTitle}</h1>
+              <p className="pd-brand-sub">{t.staffWorkflow.topbarSub}</p>
             </div>
           </div>
           <div className="pd-topbar-badges">
@@ -622,6 +782,55 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
       </header>
 
       <main className="pd-main">
+        {/* RBAC Role Banner */}
+        {!currentUser && !useLocalDemo ? (
+          <section className="pd-alert pd-alert--warning" aria-label="Staff sign-in required">
+            <LogIn size={18} aria-hidden="true" />
+            <div style={{ flex: 1 }}>
+              <strong>{t.staffWorkflow.signInRequiredTitle}</strong>{" "}
+              {t.staffWorkflow.signInRequiredBody}
+            </div>
+            {onRequireAuth && (
+              <button
+                type="button"
+                className="pd-btn pd-btn--navy pd-btn--sm"
+                onClick={onRequireAuth}
+              >
+                <LogIn size={14} aria-hidden="true" />
+                {t.staffWorkflow.signInSignUpBtn}
+              </button>
+            )}
+          </section>
+        ) : currentUser ? (
+          <section
+            className={`pd-alert ${
+              currentUser.role === "pharmacist"
+                ? "pd-alert--info"
+                : "pd-alert--warning"
+            }`}
+            aria-label="Active staff role"
+          >
+            {currentUser.role === "pharmacist" ? (
+              <ShieldCheck size={18} aria-hidden="true" />
+            ) : (
+              <HeartHandshake size={18} aria-hidden="true" />
+            )}
+            <div>
+              <strong>
+                {t.staffWorkflow.signedInAs} {currentUser.name} (
+                {currentUser.role === "pharmacist"
+                  ? t.common.pharmacist
+                  : t.common.caregiver}
+                )
+              </strong>
+              {" — "}
+              {currentUser.role === "pharmacist"
+                ? t.staffWorkflow.pharmacistPerms
+                : t.staffWorkflow.caregiverPerms}
+            </div>
+          </section>
+        ) : null}
+
         {/* Backend connection / Demo Mode banner */}
         <section
           className={`pd-conn-banner ${
@@ -637,21 +846,21 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
             )}
             <div>
               {backendOnline === null && (
-                <strong>Checking backend API (/api/health)…</strong>
+                <strong>{t.staffWorkflow.checkingBackend}</strong>
               )}
               {backendOnline === true && (
                 <>
-                  <strong>Backend API connected</strong> — requests route to{" "}
-                  <code>/api/prescriptions/*</code>.
+                  <strong>{t.staffWorkflow.backendConnected}</strong> —{" "}
+                  {t.staffWorkflow.backendRoutesTo}
                 </>
               )}
               {backendOnline === false && (
                 <>
-                  <strong>Backend API offline</strong> ({backendError || "unreachable"}
-                  ).{" "}
+                  <strong>{t.staffWorkflow.backendOffline}</strong> (
+                  {backendError || "unreachable"}).{" "}
                   {useLocalDemo
-                    ? "Local Demo Mode is active — extraction and approval are simulated locally and labelled Demo Mode."
-                    : "Start the backend server or enable Local Demo Mode to preview the workflow."}
+                    ? t.staffWorkflow.localDemoActive
+                    : t.staffWorkflow.startBackendHint}
                 </>
               )}
             </div>
@@ -663,7 +872,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
               onClick={() => void refreshHealth()}
             >
               <RefreshCw size={14} aria-hidden="true" />
-              Retry Backend
+              {t.staffWorkflow.retryBackend}
             </button>
             {backendOnline === false && (
               <button
@@ -672,7 +881,9 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                 onClick={() => setUseLocalDemo((v) => !v)}
               >
                 <FlaskConical size={14} aria-hidden="true" />
-                {useLocalDemo ? "Disable Demo Mode" : "Enable Local Demo Mode"}
+                {useLocalDemo
+                  ? t.staffWorkflow.disableDemoMode
+                  : t.staffWorkflow.enableDemoMode}
               </button>
             )}
           </div>
@@ -712,11 +923,49 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
               <div className="pd-card-header">
                 <h2 id="upload-heading" className="pd-card-title">
                   <Upload size={18} aria-hidden="true" />
-                  1. Upload Prescription
+                  {t.staffWorkflow.uploadCardTitle}
                 </h2>
                 {selectedFile && (
                   <span className="pd-muted">{formatBytes(selectedFile.size)}</span>
                 )}
+              </div>
+
+              <div className="pd-patient-fields">
+                <div className="pd-field">
+                  <label className="pd-label" htmlFor="staff-patient-phone">
+                    <Phone
+                      size={13}
+                      style={{ verticalAlign: "-2px", marginRight: "4px" }}
+                      aria-hidden="true"
+                    />
+                    {t.staffWorkflow.patientPhoneLabel}
+                  </label>
+                  <input
+                    id="staff-patient-phone"
+                    type="tel"
+                    inputMode="numeric"
+                    className="pd-input"
+                    placeholder={t.staffWorkflow.patientPhonePlaceholder}
+                    value={patientPhone}
+                    onChange={(e) => setPatientPhone(e.target.value)}
+                  />
+                  <span className="pd-field-hint">
+                    {t.staffWorkflow.patientPhoneHint}
+                  </span>
+                </div>
+                <div className="pd-field">
+                  <label className="pd-label" htmlFor="staff-patient-name">
+                    {t.staffWorkflow.patientNameLabel}
+                  </label>
+                  <input
+                    id="staff-patient-name"
+                    type="text"
+                    className="pd-input"
+                    placeholder={t.staffWorkflow.patientNamePlaceholder}
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                  />
+                </div>
               </div>
 
               <label
@@ -745,12 +994,12 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                   }}
                 />
                 <FileImage size={28} color="#0D9488" aria-hidden="true" />
-                <strong>Select or drop a prescription image or PDF</strong>
+                <strong>{t.staffWorkflow.dropzonePrompt}</strong>
                 <span className="pd-muted">
-                  Accepted formats: PNG, JPG, WEBP, PDF (max 15 MB)
+                  {t.staffWorkflow.dropzoneFormats}
                 </span>
                 <span className="pd-btn pd-btn--outline pd-btn--sm">
-                  Browse Files
+                  {t.staffWorkflow.browseFiles}
                 </span>
               </label>
 
@@ -873,21 +1122,81 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                 {isExtracting ? (
                   <>
                     <Loader2 size={17} className="pd-spin" aria-hidden="true" />
-                    Extracting Prescription Details…
-                  </>
-                ) : record && record.medicines.length > 0 ? (
-                  <>
-                    <RefreshCw size={17} aria-hidden="true" />
-                    Re-run Extraction
+                    {t.staffWorkflow.extracting}
                   </>
                 ) : (
                   <>
                     <Sparkles size={17} aria-hidden="true" />
-                    Start Extraction
+                    {t.staffWorkflow.runExtraction}
                   </>
                 )}
               </button>
             </section>
+
+            {/* Staff Queue: Load caregiver drafts or existing records */}
+            {(currentUser || useLocalDemo) && (
+              <section className="pd-card" aria-labelledby="queue-heading">
+                <div className="pd-card-header">
+                  <h2 id="queue-heading" className="pd-card-title">
+                    <ListChecks size={18} aria-hidden="true" />
+                    {t.staffWorkflow.savedPrescriptionsTitle} ({queueItems.length})
+                  </h2>
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--outline pd-btn--sm"
+                    disabled={isLoadingQueue}
+                    onClick={() => void refreshQueue()}
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={isLoadingQueue ? "pd-spin" : ""}
+                      aria-hidden="true"
+                    />
+                    {t.staffWorkflow.refreshList}
+                  </button>
+                </div>
+                {queueItems.length === 0 ? (
+                  <p className="pd-muted">
+                    {t.staffWorkflow.noSavedPrescriptions}
+                  </p>
+                ) : (
+                  <div className="pd-queue-list">
+                    {queueItems.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`pd-queue-item ${
+                          record?.id === item.id ? "pd-queue-item--active" : ""
+                        }`}
+                        onClick={() => void handleOpenFromQueue(item.id)}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: "#12304A" }}>
+                            {item.patient_phone
+                              ? `Patient: ${item.patient_phone}${
+                                  item.patient_name
+                                    ? ` (${item.patient_name})`
+                                    : ""
+                                }`
+                              : `Rx ${item.id.slice(0, 8)}`}
+                          </div>
+                          <div className="pd-muted" style={{ fontSize: "0.78rem" }}>
+                            {item.medicines_count}{" "}
+                            {item.medicines_count === 1
+                              ? "medicine"
+                              : "medicines"}
+                            {item.reviewed_by
+                              ? ` • Draft by ${item.reviewed_by}`
+                              : ""}
+                          </div>
+                        </div>
+                        <StatusBadge status={item.status} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
 
           {/* RIGHT COLUMN: Review, Correct, Verify, Approve, Continue */}
@@ -945,7 +1254,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
               <div className="pd-card-header">
                 <h2 id="review-heading" className="pd-card-title">
                   <ClipboardCheck size={18} aria-hidden="true" />
-                  3–4. Review &amp; Correct Extracted Medicines
+                  {t.staffWorkflow.reviewSectionTitle}
                 </h2>
                 {record &&
                   record.status !== "uploaded" &&
@@ -956,7 +1265,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                       onClick={handleAddMedicine}
                     >
                       <Plus size={15} aria-hidden="true" />
-                      Add Medicine
+                      {t.staffWorkflow.addMedicine}
                     </button>
                   )}
               </div>
@@ -1395,7 +1704,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                                         <option value="">
                                           -- Unstated / Select --
                                         </option>
-                                        {TIME_OF_DAY_OPTIONS.map((opt) => (
+                                        {timeOfDayOptions.map((opt) => (
                                           <option
                                             key={opt.value}
                                             value={opt.value}
@@ -1466,7 +1775,7 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                                           }))
                                         }
                                       >
-                                        {FOOD_RELATION_OPTIONS.map((opt) => (
+                                        {foodRelationOptions.map((opt) => (
                                           <option
                                             key={opt.value}
                                             value={opt.value}
@@ -1535,12 +1844,26 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                       </div>
                     )}
 
+                    {!canVerify && (
+                      <div className="pd-alert pd-alert--warning">
+                        <HeartHandshake size={18} aria-hidden="true" />
+                        <div>
+                          <strong>Caregiver RBAC Limit:</strong> You can save
+                          draft tablet corrections, but only a{" "}
+                          <strong>Pharmacist</strong> can verify and approve
+                          prescriptions for patients.
+                        </div>
+                      </div>
+                    )}
+
                     <label className="pd-verify-check">
                       <input
                         type="checkbox"
                         className="pd-checkbox"
                         checked={staffVerifiedCheck}
-                        disabled={localSafety.blockingErrors.length > 0}
+                        disabled={
+                          !canVerify || localSafety.blockingErrors.length > 0
+                        }
                         onChange={(e) =>
                           setStaffVerifiedCheck(e.target.checked)
                         }
@@ -1563,18 +1886,25 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                         >
                           {isSavingReview
                             ? "Saving…"
-                            : "Save Draft Corrections"}
+                            : t.staffWorkflow.saveDraft}
                         </button>
                         <button
                           type="button"
                           className="pd-btn pd-btn--navy"
                           disabled={!canVerifyAndSave}
+                          title={
+                            !canVerify
+                              ? "Pharmacist role required to verify"
+                              : undefined
+                          }
                           onClick={() => void handleSaveReview(true)}
                         >
                           <CheckCircle2 size={16} aria-hidden="true" />
                           {isSavingReview
                             ? "Verifying…"
-                            : "Save & Verify Review"}
+                            : canVerify
+                            ? t.staffWorkflow.verifyPlan
+                            : "Verify (Pharmacist Only)"}
                         </button>
                       </div>
 
@@ -1582,6 +1912,11 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                         type="button"
                         className="pd-btn pd-btn--primary"
                         disabled={!canRequestApproval}
+                        title={
+                          !canApprove
+                            ? "Pharmacist role required to approve"
+                            : undefined
+                        }
                         onClick={() => void handleApprove()}
                       >
                         {isApproving ? (
@@ -1596,7 +1931,9 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                         ) : (
                           <>
                             <BadgeCheck size={16} aria-hidden="true" />
-                            Approve Prescription
+                            {canApprove
+                              ? t.staffWorkflow.approvePlan
+                              : "Approve (Pharmacist Only)"}
                           </>
                         )}
                       </button>
@@ -1606,7 +1943,9 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
               )}
 
             {/* Step 7: Continue to Visual Plan & Package Labels */}
-            {record?.status === "approved" && !hasUnsavedChanges && (
+            {(record?.status === "approved" ||
+              record?.status === "plan_generated") &&
+              !hasUnsavedChanges && (
               <section
                 className="pd-card"
                 style={{
@@ -1634,15 +1973,16 @@ export const PrescriptionWorkflow: React.FC<PrescriptionWorkflowProps> = ({
                   Backend approval is confirmed for prescription{" "}
                   <strong>{record.id}</strong> ({record.medicines.length}{" "}
                   {record.medicines.length === 1 ? "medicine" : "medicines"}).
-                  Continue to the patient visual plan workflow to generate the
-                  text-free medication plan and package labels.
+                  {record.patient_phone
+                    ? ` Patient ${record.patient_phone} can now see their medicines and timings on the starting interface.`
+                    : " Continue to the patient visual plan workflow to generate the text-free medication plan and package labels."}
                 </p>
                 <button
                   type="button"
                   className="pd-btn pd-btn--primary"
                   onClick={() => onOpenVisualPlan?.(record)}
                 >
-                  Open Visual Medication Plan &amp; Package Labels
+                  {t.staffWorkflow.openVisualPlanBtn}
                   <ArrowRight size={17} aria-hidden="true" />
                 </button>
               </section>

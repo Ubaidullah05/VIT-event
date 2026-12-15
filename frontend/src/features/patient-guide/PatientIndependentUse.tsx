@@ -25,6 +25,7 @@ import {
   VolumeX,
   XCircle,
 } from "lucide-react";
+import { useLanguage, type AppTranslations } from "../i18n";
 import { submitComprehensionResult } from "./comprehensionApi";
 import {
   FoodRelationSvg,
@@ -56,6 +57,7 @@ import {
 import {
   buildApprovedPlanSpeechText,
   createVoiceTtsProvider,
+  type VoiceAudioSource,
   type VoiceAvailability,
   type VoicePlaybackStatus,
   type VoiceTtsProvider,
@@ -84,16 +86,19 @@ function formatDurationSeconds(ms: number | null): string {
   return `${seconds.toFixed(1)} s`;
 }
 
-function formatTaskName(task: ComprehensionTaskKey): string {
+function formatTaskName(
+  task: ComprehensionTaskKey,
+  t: AppTranslations
+): string {
   switch (task) {
     case "medicine_match":
-      return "1. Which medicine? (Package-to-chart match)";
+      return t.patientGuide.taskMedicineMatch;
     case "quantity":
-      return "2. How much? (Whole-unit pictograms)";
+      return t.patientGuide.taskQuantity;
     case "timing":
-      return "3. When? (Time-of-day pictograms)";
+      return t.patientGuide.taskTiming;
     case "food_relation":
-      return "4. Food relation (Explicitly prescribed)";
+      return t.patientGuide.taskFoodRelation;
   }
 }
 
@@ -104,6 +109,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
   onBackToStaff,
   onBackToVisualPlan,
 }) => {
+  const { t, voiceLanguage } = useLanguage();
   const tts = useMemo(
     () => injectedTtsProvider ?? createVoiceTtsProvider(),
     [injectedTtsProvider]
@@ -149,10 +155,19 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
   const [assistanceNoteInput, setAssistanceNoteInput] = useState<string>("");
 
   // Optional voice playback state
-  const [voiceLang, setVoiceLang] = useState<VoiceLanguage>("en-IN");
+  const [voiceLang, setVoiceLang] = useState<VoiceLanguage>(voiceLanguage);
   const [voiceStatus, setVoiceStatus] = useState<VoicePlaybackStatus>("idle");
+  const [voiceSource, setVoiceSource] = useState<VoiceAudioSource>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [, setVoiceCatalogTick] = useState<number>(0);
+
+  useEffect(() => {
+    tts.stop();
+    setVoiceStatus("idle");
+    setVoiceSource(null);
+    setVoiceError(null);
+    setVoiceLang(voiceLanguage);
+  }, [voiceLanguage, tts]);
 
   // Backend submission state (Member 2 POST /api/comprehension/submit)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -496,6 +511,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
     });
 
     tts.speak(spokenText, voiceLang, {
+      onSource: (src) => setVoiceSource(src),
       onStart: () => setVoiceStatus("playing"),
       onEnd: () => setVoiceStatus("idle"),
       onPause: () => setVoiceStatus("paused"),
@@ -515,11 +531,13 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
   const handleVoiceStop = () => {
     tts.stop();
     setVoiceStatus("idle");
+    setVoiceSource(null);
   };
 
   const handleLanguageChange = (lang: VoiceLanguage) => {
     tts.stop();
     setVoiceStatus("idle");
+    setVoiceSource(null);
     setVoiceError(null);
     setVoiceLang(lang);
   };
@@ -571,12 +589,8 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                 <UserCheck size={20} />
               </div>
               <div>
-                <h1 className="pg-brand-title">
-                  PictaDose — Patient Independent-Use Demonstration
-                </h1>
-                <p className="pg-brand-sub">
-                  Member 5 · Comprehension Check &amp; Voice Support
-                </p>
+                <h1 className="pg-brand-title">{t.patientGuide.guardBrandTitle}</h1>
+                <p className="pg-brand-sub">{t.patientGuide.guardBrandSub}</p>
               </div>
             </div>
             {onBackToStaff && (
@@ -586,7 +600,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                 onClick={onBackToStaff}
               >
                 <ArrowLeft size={15} aria-hidden="true" />
-                Back to Staff Workflow
+                {t.patientGuide.backToStaffWorkflow}
               </button>
             )}
           </div>
@@ -595,10 +609,10 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
           <div className="pg-alert pg-alert--error">
             <ShieldAlert size={20} aria-hidden="true" />
             <div>
-              <strong>Approved Prescription Required:</strong> The patient
-              independent-use check can only run on a backend-approved
-              prescription with whole-unit doses and explicit schedule times.
-              Current status: <code>{prescription.status}</code>.
+              <strong>{t.patientGuide.approvedRequiredTitle}</strong>{" "}
+              {t.patientGuide.approvedRequiredBody}{" "}
+              {t.patientGuide.currentStatus}{" "}
+              <code>{prescription.status}</code>.
             </div>
           </div>
         </main>
@@ -631,12 +645,8 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                 <UserCheck size={20} />
               </div>
               <div>
-                <h1 className="pg-brand-title">
-                  PictaDose — Can You Follow This Plan?
-                </h1>
-                <p className="pg-brand-sub">
-                  Independent-Use Teach-Back &amp; Optional Voice Support (Demo Observation)
-                </p>
+                <h1 className="pg-brand-title">{t.patientGuide.topbarTitle}</h1>
+                <p className="pg-brand-sub">{t.patientGuide.topbarSub}</p>
               </div>
             </div>
             <div className="pg-topbar-actions">
@@ -647,7 +657,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                   onClick={onBackToVisualPlan}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
-                  Visual Plan Handoff
+                  {t.patientGuide.visualPlanHandoff}
                 </button>
               )}
               {onBackToStaff && (
@@ -657,7 +667,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                   onClick={onBackToStaff}
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
-                  Staff Workflow
+                  {t.patientGuide.staffWorkflowBtn}
                 </button>
               )}
             </div>
@@ -675,7 +685,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               aria-label="Show staff controls and summary"
             >
               <Eye size={15} aria-hidden="true" />
-              Staff View
+              {t.patientGuide.showStaffView}
             </button>
           </div>
         ) : (
@@ -693,7 +703,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                   onClick={() => setActivePanel("patient")}
                 >
                   <Eye size={16} aria-hidden="true" />
-                  Patient View (Text-Free)
+                  {t.patientGuide.patientTab}
                 </button>
                 <button
                   type="button"
@@ -705,7 +715,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                   onClick={() => setActivePanel("staff_summary")}
                 >
                   <ClipboardList size={16} aria-hidden="true" />
-                  Staff Summary &amp; Submit
+                  {t.patientGuide.staffTab}
                 </button>
               </div>
 
@@ -718,7 +728,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                 }}
               >
                 <EyeOff size={15} aria-hidden="true" />
-                Hide Staff Chrome (Pure Patient Screen)
+                {t.patientGuide.hideStaffChrome}
               </button>
             </div>
 
@@ -730,9 +740,10 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               >
                 <div className="pg-facilitator-row">
                   <div className="pg-facilitator-meta">
-                    <strong>Facilitator Controls:</strong>
+                    <strong>{t.patientGuide.facilitatorControls}</strong>
                     <label htmlFor="pg-med-select">
-                      Target package ({safeTargetIndex + 1} of {visualRows.length}):
+                      {t.patientGuide.targetPackage} ({safeTargetIndex + 1} /{" "}
+                      {visualRows.length}):
                     </label>
                     <select
                       id="pg-med-select"
@@ -746,7 +757,8 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                         );
                         return (
                           <option key={row.medicine_id} value={idx}>
-                            Row {idx + 1}: {med?.medicine_name || row.medicine_id}{" "}
+                            {t.patientGuide.rowPrefix} {idx + 1}:{" "}
+                            {med?.medicine_name || row.medicine_id}{" "}
                             {med?.strength ? `(${med.strength})` : ""}
                           </option>
                         );
@@ -762,7 +774,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                       onClick={handleMarkUnableToComplete}
                     >
                       <XCircle size={15} aria-hidden="true" />
-                      Mark Task Unable to Complete
+                      {t.patientGuide.markUnable}
                     </button>
                     <button
                       type="button"
@@ -770,7 +782,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                       onClick={() => startFreshSession(safeTargetIndex)}
                     >
                       <RotateCcw size={15} aria-hidden="true" />
-                      Reset Observation
+                      {t.patientGuide.resetObservation}
                     </button>
                   </div>
                 </div>
@@ -782,8 +794,8 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                       className="pg-input"
                       value={assistanceNoteInput}
                       onChange={(e) => setAssistanceNoteInput(e.target.value)}
-                      placeholder="Optional note if staff explained a symbol..."
-                      aria-label="Optional staff explanation note"
+                      placeholder={t.patientGuide.assistancePlaceholder}
+                      aria-label={t.patientGuide.assistancePlaceholder}
                     />
                     <button
                       type="button"
@@ -792,11 +804,12 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                       onClick={handleRecordStaffAssistance}
                     >
                       <HelpCircle size={15} aria-hidden="true" />
-                      Record Staff Explanation ({session.staff_assistance_events.length})
+                      {t.patientGuide.recordExplanation} (
+                      {session.staff_assistance_events.length})
                     </button>
                   </div>
                   <span style={{ fontSize: "0.82rem", color: "#486581" }}>
-                    Do not coach before first attempt. First attempt locks automatically on tap.
+                    {t.patientGuide.doNotCoachHint}
                   </span>
                 </div>
               </section>
@@ -1217,10 +1230,10 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               )}
             </section>
 
-            {/* 3. Optional Supplementary Tamil / English Voice Support */}
+            {/* 3. Optional Supplementary English / Tamil / Hindi Voice Support */}
             <section
               className="pg-voice-bar"
-              aria-label="Optional Tamil and English voice playback"
+              aria-label={t.patientGuide.voiceSupportAria}
             >
               <div className="pg-voice-controls-row">
                 <div className="pg-voice-lang-group">
@@ -1243,6 +1256,15 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                   >
                     தமிழ் (ta-IN)
                   </button>
+                  <button
+                    type="button"
+                    className={`pg-voice-btn ${
+                      voiceLang === "hi-IN" ? "pg-voice-btn--active" : ""
+                    }`}
+                    onClick={() => handleLanguageChange("hi-IN")}
+                  >
+                    हिन्दी (hi-IN)
+                  </button>
                 </div>
 
                 <div className="pg-voice-play-group">
@@ -1251,10 +1273,12 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                     className="pg-voice-btn pg-voice-btn--play"
                     disabled={!voiceAvailability.available || voiceStatus === "playing"}
                     onClick={() => handleVoicePlayOrReplay(false)}
-                    aria-label={voiceStatus === "paused" ? "Resume audio" : "Play audio"}
+                    aria-label={
+                      voiceStatus === "paused" ? t.common.resume : t.common.play
+                    }
                   >
                     <Play size={18} aria-hidden="true" />
-                    {voiceStatus === "paused" ? "Resume" : "Play"}
+                    {voiceStatus === "paused" ? t.common.resume : t.common.play}
                   </button>
 
                   <button
@@ -1262,10 +1286,10 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                     className="pg-voice-btn"
                     disabled={voiceStatus !== "playing"}
                     onClick={handleVoicePause}
-                    aria-label="Pause audio"
+                    aria-label={t.common.pause}
                   >
                     <Pause size={18} aria-hidden="true" />
-                    Pause
+                    {t.common.pause}
                   </button>
 
                   <button
@@ -1273,10 +1297,10 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                     className="pg-voice-btn"
                     disabled={voiceStatus === "idle"}
                     onClick={handleVoiceStop}
-                    aria-label="Stop audio"
+                    aria-label={t.common.stop}
                   >
                     <Square size={16} aria-hidden="true" />
-                    Stop
+                    {t.common.stop}
                   </button>
 
                   <button
@@ -1287,13 +1311,24 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                       tts.stop();
                       handleVoicePlayOrReplay(true);
                     }}
-                    aria-label="Replay audio"
+                    aria-label={t.common.replay}
                   >
                     <RotateCcw size={17} aria-hidden="true" />
-                    Replay
+                    {t.common.replay}
                   </button>
                 </div>
               </div>
+
+              {voiceSource && (voiceStatus === "playing" || voiceStatus === "paused") && (
+                <div className="pg-alert pg-alert--info" role="status">
+                  <Volume2 size={18} aria-hidden="true" />
+                  <span>
+                    {voiceSource === "backend"
+                      ? t.common.generatedAudioLabel
+                      : t.common.deviceAudioLabel}
+                  </span>
+                </div>
+              )}
 
               {!voiceAvailability.available && (
                 <div className="pg-alert pg-alert--warn" role="status">
@@ -1328,57 +1363,54 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
             <div className="pg-alert pg-alert--warn">
               <ShieldAlert size={20} aria-hidden="true" />
               <div>
-                <strong>Usability Demonstration Observation Only:</strong> This
-                prototype teach-back records only what was observed during a
-                demonstration session. Do not mark any participant as{" "}
-                <em>safe</em> or <em>clinically compliant</em>, and do not treat
-                this check as clinical evidence.
+                <strong>{t.patientGuide.summaryDisclaimerTitle}</strong>{" "}
+                {t.patientGuide.summaryDisclaimerBody}
               </div>
             </div>
 
             <div className="pg-meta-grid">
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Plan ID &amp; Version</div>
+                <div className="pg-meta-label">{t.patientGuide.planIdVersion}</div>
                 <div className="pg-meta-value">
                   {session.plan_id} ({session.plan_version})
                 </div>
               </div>
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Demo Session ID</div>
+                <div className="pg-meta-label">{t.patientGuide.demoSessionId}</div>
                 <div className="pg-meta-value">{session.demo_session_id}</div>
               </div>
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Target Medicine</div>
+                <div className="pg-meta-label">{t.patientGuide.targetMedicine}</div>
                 <div className="pg-meta-value">
                   {targetMed?.medicine_name || targetRow.medicine_id}{" "}
                   {targetMed?.strength ? `(${targetMed.strength})` : ""}
                 </div>
               </div>
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Completion Time</div>
+                <div className="pg-meta-label">{t.patientGuide.completionTime}</div>
                 <div className="pg-meta-value">
                   <Clock size={14} style={{ verticalAlign: "-2px" }} aria-hidden="true" />{" "}
                   {session.completed_at_ms
                     ? formatDurationSeconds(
                         session.completed_at_ms - session.started_at_ms
                       )
-                    : "Session still in progress"}
+                    : t.patientGuide.sessionInProgress}
                 </div>
               </div>
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Staff Assistance</div>
+                <div className="pg-meta-label">{t.patientGuide.staffAssistance}</div>
                 <div className="pg-meta-value">
                   {session.staff_assistance_used
-                    ? `Yes (${session.staff_assistance_events.length} logged)`
-                    : "None recorded"}
+                    ? `${t.patientGuide.yesLoggedPrefix}${session.staff_assistance_events.length}${t.patientGuide.yesLoggedSuffix}`
+                    : t.patientGuide.noneRecorded}
                 </div>
               </div>
               <div className="pg-meta-box">
-                <div className="pg-meta-label">Optional Voice Support</div>
+                <div className="pg-meta-label">{t.patientGuide.optionalVoiceSupport}</div>
                 <div className="pg-meta-value">
                   {session.voice_support_used
-                    ? `Used (${session.voice_languages_used.join(", ")})`
-                    : "Not used"}
+                    ? `${t.patientGuide.voiceUsedPrefix} (${session.voice_languages_used.join(", ")})`
+                    : t.patientGuide.voiceNotUsed}
                 </div>
               </div>
             </div>
@@ -1387,47 +1419,49 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               <table className="pg-table">
                 <thead>
                   <tr>
-                    <th>Comprehension Task</th>
-                    <th>First-Attempt Result</th>
-                    <th>First-Attempt Input vs Expected</th>
-                    <th>Timestamp</th>
+                    <th>{t.patientGuide.colTask}</th>
+                    <th>{t.patientGuide.colResult}</th>
+                    <th>{t.patientGuide.colInputVsExpected}</th>
+                    <th>{t.patientGuide.colTimestamp}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td>{formatTaskName("medicine_match")}</td>
+                    <td>{formatTaskName("medicine_match", t)}</td>
                     <td>
                       <ObservationStatusPill
                         attempted={session.medicine_match.attempted}
                         correct={session.medicine_match.correct}
                         couldNotComplete={session.medicine_match.could_not_complete}
+                        t={t}
                       />
                     </td>
                     <td>
-                      Selected:{" "}
+                      {t.patientGuide.selectedLabel}{" "}
                       <code>
                         {session.medicine_match.first_attempt_value ?? "—"}
                       </code>{" "}
-                      / Expected:{" "}
+                      / {t.patientGuide.expectedLabel}{" "}
                       <code>{session.medicine_match.expected_value}</code>
                     </td>
                     <td>{session.medicine_match.recorded_at ?? "—"}</td>
                   </tr>
                   <tr>
-                    <td>{formatTaskName("quantity")}</td>
+                    <td>{formatTaskName("quantity", t)}</td>
                     <td>
                       <ObservationStatusPill
                         attempted={session.quantity.attempted}
                         correct={session.quantity.correct}
                         couldNotComplete={session.quantity.could_not_complete}
+                        t={t}
                       />
                     </td>
                     <td>
-                      Selected:{" "}
+                      {t.patientGuide.selectedLabel}{" "}
                       <code>
                         {session.quantity.first_attempt_value ?? "—"}
                       </code>{" "}
-                      / Expected:{" "}
+                      / {t.patientGuide.expectedLabel}{" "}
                       <code>
                         {session.quantity.expected_value} {targetRow.dose_unit}
                       </code>
@@ -1435,20 +1469,21 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                     <td>{session.quantity.recorded_at ?? "—"}</td>
                   </tr>
                   <tr>
-                    <td>{formatTaskName("timing")}</td>
+                    <td>{formatTaskName("timing", t)}</td>
                     <td>
                       <ObservationStatusPill
                         attempted={session.timing.attempted}
                         correct={session.timing.correct}
                         couldNotComplete={session.timing.could_not_complete}
+                        t={t}
                       />
                     </td>
                     <td>
-                      Selected:{" "}
+                      {t.patientGuide.selectedLabel}{" "}
                       <code>
                         {session.timing.first_attempt_value?.join(", ") || "—"}
                       </code>{" "}
-                      / Expected:{" "}
+                      / {t.patientGuide.expectedLabel}{" "}
                       <code>
                         {session.timing.expected_value?.join(", ") || "—"}
                       </code>
@@ -1456,11 +1491,11 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                     <td>{session.timing.recorded_at ?? "—"}</td>
                   </tr>
                   <tr>
-                    <td>{formatTaskName("food_relation")}</td>
+                    <td>{formatTaskName("food_relation", t)}</td>
                     <td>
                       {!session.food_relation_applicable ? (
                         <span className="pg-pill pg-pill--neutral">
-                          Not applicable (none in prescription)
+                          {t.patientGuide.notApplicableFood}
                         </span>
                       ) : (
                         <ObservationStatusPill
@@ -1469,21 +1504,22 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                           couldNotComplete={
                             session.food_relation.could_not_complete
                           }
+                          t={t}
                         />
                       )}
                     </td>
                     <td>
                       {session.food_relation_applicable ? (
                         <>
-                          Selected:{" "}
+                          {t.patientGuide.selectedLabel}{" "}
                           <code>
                             {session.food_relation.first_attempt_value ?? "—"}
                           </code>{" "}
-                          / Expected:{" "}
+                          / {t.patientGuide.expectedLabel}{" "}
                           <code>{session.food_relation.expected_value}</code>
                         </>
                       ) : (
-                        "Skipped automatically (no explicit food cue)"
+                        t.patientGuide.skippedFoodReason
                       )}
                     </td>
                     <td>
@@ -1499,12 +1535,12 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
             {session.staff_assistance_events.length > 0 && (
               <div>
                 <h3 style={{ margin: "0 0 0.5rem", fontSize: "0.95rem" }}>
-                  Logged Staff Symbol Explanations
+                  {t.patientGuide.loggedExplanationsTitle}
                 </h3>
                 <ul style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.88rem" }}>
                   {session.staff_assistance_events.map((ev) => (
                     <li key={ev.id}>
-                      <strong>{formatTaskName(ev.task)}</strong> —{" "}
+                      <strong>{formatTaskName(ev.task, t)}</strong> —{" "}
                       <code>{ev.timing}</code>: {ev.note} ({ev.recorded_at})
                     </li>
                   ))}
@@ -1525,7 +1561,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               }}
             >
               <div>
-                <strong>Backend Persistence:</strong>{" "}
+                <strong>{t.patientGuide.backendPersistence}</strong>{" "}
                 <code>POST /api/comprehension/submit</code>
               </div>
               <button
@@ -1537,14 +1573,14 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
                 {isSubmitting ? (
                   <>
                     <Loader2 size={16} className="pg-spin" aria-hidden="true" />
-                    Submitting to Backend…
+                    {t.patientGuide.submittingToBackend}
                   </>
                 ) : (
                   <>
                     <Send size={16} aria-hidden="true" />
                     {submitError
-                      ? "Retry Backend Submit"
-                      : "Submit Observation to Backend"}
+                      ? t.patientGuide.retrySubmit
+                      : t.patientGuide.submitObservation}
                   </>
                 )}
               </button>
@@ -1554,7 +1590,7 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               <div className="pg-alert pg-alert--success" role="status">
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <div>
-                  <strong>Saved by Backend:</strong>{" "}
+                  <strong>{t.patientGuide.savedByBackend}</strong>{" "}
                   {submitReceipt.message || "Comprehension observation recorded."}
                   {(submitReceipt.submission_id || submitReceipt.id) && (
                     <>
@@ -1574,16 +1610,15 @@ export const PatientIndependentUse: React.FC<PatientIndependentUseProps> = ({
               <div className="pg-alert pg-alert--error" role="alert">
                 <ShieldAlert size={18} aria-hidden="true" />
                 <div>
-                  <strong>Not Saved to Backend:</strong> {submitError}
+                  <strong>{t.patientGuide.notSavedToBackend}</strong>{" "}
+                  {submitError}
                 </div>
               </div>
             )}
 
             {submitPayload && (
               <details className="pg-payload-details">
-                <summary>
-                  Inspect exact JSON payload for POST /api/comprehension/submit
-                </summary>
+                <summary>{t.patientGuide.inspectJsonSummary}</summary>
                 <pre className="pg-payload-pre">
                   {JSON.stringify(submitPayload, null, 2)}
                 </pre>
@@ -1600,36 +1635,40 @@ function ObservationStatusPill({
   attempted,
   correct,
   couldNotComplete,
+  t,
 }: {
   attempted: boolean;
   correct: boolean | null;
   couldNotComplete: boolean;
+  t: AppTranslations;
 }) {
   if (couldNotComplete) {
     return (
       <span className="pg-pill pg-pill--danger">
         <XCircle size={13} aria-hidden="true" />
-        Could not complete
+        {t.patientGuide.statusUnable}
       </span>
     );
   }
   if (!attempted) {
     return (
-      <span className="pg-pill pg-pill--neutral">Not attempted yet</span>
+      <span className="pg-pill pg-pill--neutral">
+        {t.patientGuide.statusPending}
+      </span>
     );
   }
   if (correct) {
     return (
       <span className="pg-pill pg-pill--good">
         <CheckCircle2 size={13} aria-hidden="true" />
-        Matched on first attempt
+        {t.patientGuide.statusFirstTryCorrect}
       </span>
     );
   }
   return (
     <span className="pg-pill pg-pill--warn">
       <AlertTriangle size={13} aria-hidden="true" />
-      Did not match on first attempt
+      {t.patientGuide.statusFirstTryIncorrect}
     </span>
   );
 }
