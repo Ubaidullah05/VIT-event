@@ -4,10 +4,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import inspect, text, update
+from sqlalchemy import inspect, select, text, update
 from sqlalchemy.orm.exc import StaleDataError
 
-from . import database, models
+from . import database, models, security
 from .api import router
 
 
@@ -28,10 +28,34 @@ def _add_missing_columns() -> None:
                 connection.execute(text(f"ALTER TABLE prescriptions ADD COLUMN {name} VARCHAR(32)"))
 
 
+def _seed_demo_staff() -> None:
+    """Ensure clearly labelled demo Pharmacist and Caregiver accounts exist."""
+    demo_accounts = (
+        ("Dr. Meera (Demo Pharmacist)", "9111111111", "pharmacist", "pharmacist123"),
+        ("Riya (Demo Caregiver)", "9222222222", "caregiver", "caregiver123"),
+    )
+    with database.SessionLocal() as db:
+        changed = False
+        for name, phone, role, password in demo_accounts:
+            if db.scalar(select(models.User).where(models.User.phone == phone)) is None:
+                db.add(
+                    models.User(
+                        name=name,
+                        phone=phone,
+                        role=role,
+                        password_hash=security.hash_password(password),
+                    )
+                )
+                changed = True
+        if changed:
+            db.commit()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     database.Base.metadata.create_all(database.engine)
     _add_missing_columns()
+    _seed_demo_staff()
     # If the server stopped mid-extraction, let those records be retried.
     # (Assumes a single server process, which is right for this prototype.)
     with database.SessionLocal() as db:

@@ -227,16 +227,21 @@ def test_caregiver_can_capture_but_only_pharmacist_approves(client):
         assert saved.status_code == 200, saved.text
         assert approve(caregiver, saved.json()).status_code == 403
         # The pharmacist finishes the clinical sign-off on the caregiver's draft.
-        assert approve(client, saved.json()).status_code == 200
+        verified = review(client, saved.json())
+        assert verified.status_code == 200, verified.text
+        assert approve(client, verified.json()).status_code == 200
 
 
 def test_patient_sees_approved_medicines_and_timings(client):
     phone = "9876500001"
     pid = upload(client, patient_phone=phone)["id"]
-    with TestClient(app) as patient:  # no sign-in: a patient only knows their number
-        assert patient.get(f"/api/patients/{phone}/medicines").json()["prescriptions"] == []
+    with TestClient(app) as anonymous:  # no sign-in: a patient only knows their number
+        assert anonymous.get("/api/prescriptions").status_code == 401
+        assert anonymous.get(f"/api/patients/{phone}/medicines").json()["prescriptions"] == []
+    assert any(item["id"] == pid and item["patient_phone"] == phone for item in client.get("/api/prescriptions").json())
     client.post(f"/api/prescriptions/{pid}/extract")
     record = client.get(f"/api/prescriptions/{pid}").json()
+    assert record["patient_phone"] == phone
     assert approve(client, review(client, record).json()).status_code == 200
     with TestClient(app) as patient:
         body = patient.get(f"/api/patients/{phone}/medicines").json()

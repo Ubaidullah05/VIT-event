@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useLanguage } from '../i18n';
 import { demoApproved, demoScenarios } from './demo';
 import { exportSvgElement, printSvgElement, type ExportFormat } from './export';
 import { computeChartLayout, computeStickerSheetLayout } from './layout';
@@ -18,20 +19,6 @@ interface ExportStatus {
   message: string;
 }
 
-const TIME_LABELS: Record<string, string> = {
-  morning: 'Morning',
-  midday: 'Midday',
-  evening: 'Evening',
-  bedtime: 'Bedtime',
-};
-
-const FOOD_LABELS: Record<string, string> = {
-  before: 'before food',
-  with: 'with food',
-  after: 'after food',
-  none: 'no food relation',
-};
-
 /**
  * PictaDose — text-free visual medication plan.
  *
@@ -43,6 +30,7 @@ export default function VisualMedicationPlan({
   initialPrescription,
   showHeader = true,
 }: VisualMedicationPlanProps) {
+  const { t } = useLanguage();
   const [prescription, setPrescription] = useState<PrescriptionInput>(
     initialPrescription ?? demoApproved,
   );
@@ -50,6 +38,20 @@ export default function VisualMedicationPlan({
     tone: 'idle',
     message: '',
   });
+
+  const timeLabels: Record<string, string> = {
+    morning: t.common.morning,
+    midday: t.common.midday,
+    evening: t.common.evening,
+    bedtime: t.common.bedtime,
+  };
+
+  const foodLabels: Record<string, string> = {
+    before: t.common.beforeFood,
+    with: t.common.withFood,
+    after: t.common.afterFood,
+    none: t.common.noFoodRequirement,
+  };
 
   const result = useMemo(() => buildPlan(prescription), [prescription]);
   const plan = result.ok ? result.plan : null;
@@ -80,7 +82,7 @@ export default function VisualMedicationPlan({
     const dimensions = kind === 'chart' ? chartLayout : stickerLayout;
 
     if (!svg || !dimensions) {
-      setStatus({ tone: 'error', message: 'There is nothing to export.' });
+      setStatus({ tone: 'error', message: t.visualPlan.nothingToExport });
       return;
     }
 
@@ -89,7 +91,7 @@ export default function VisualMedicationPlan({
     try {
       setStatus({
         tone: 'pending',
-        message: 'Validating text-free source before export…',
+        message: t.visualPlan.statusValidating,
       });
       await exportSvgElement(svg, {
         format,
@@ -99,7 +101,7 @@ export default function VisualMedicationPlan({
       });
       setStatus({
         tone: 'success',
-        message: `${format.toUpperCase()} exported after zero-text validation.`,
+        message: `${format.toUpperCase()} ${t.visualPlan.statusExportedSuffix}`,
       });
     } catch (error) {
       setStatus({
@@ -112,7 +114,7 @@ export default function VisualMedicationPlan({
 
   function handlePrintStickers() {
     if (!stickerRef.current || !stickerLayout) {
-      setStatus({ tone: 'error', message: 'There is nothing to print.' });
+      setStatus({ tone: 'error', message: t.visualPlan.nothingToPrint });
       return;
     }
 
@@ -124,7 +126,7 @@ export default function VisualMedicationPlan({
       );
       setStatus({
         tone: 'success',
-        message: 'Sticker sheet sent to print after zero-text validation.',
+        message: t.visualPlan.statusPrinted,
       });
     } catch (error) {
       setStatus({
@@ -139,23 +141,16 @@ export default function VisualMedicationPlan({
     <div className="pictadose">
       {showHeader && (
         <header className="hero">
-          <p className="eyebrow">PictaDose · VIT Unscripted · Track 02</p>
-          <h1>Text-free visual medication plan</h1>
-          <p className="hero-copy">
-            Staff tools below may use words. The white artwork frames and the
-            printed package stickers contain only pictograms, shapes, patterns
-            and lines — no text, numbers, names or dates.
-          </p>
+          <p className="eyebrow">{t.visualPlan.eyebrow}</p>
+          <h1>{t.visualPlan.title}</h1>
+          <p className="hero-copy">{t.visualPlan.heroCopy}</p>
         </header>
       )}
 
-      <section className="panel" aria-label="Demo scenarios">
+      <section className="panel" aria-label={t.visualPlan.demoScenariosTitle}>
         <div className="panel-head">
-          <h2>Demo scenarios</h2>
-          <p>
-            Switch between an approved plan and blocked inputs. Blocked inputs
-            never produce patient artwork.
-          </p>
+          <h2>{t.visualPlan.demoScenariosTitle}</h2>
+          <p>{t.visualPlan.demoScenariosDesc}</p>
         </div>
         <div className="scenario-grid">
           {demoScenarios.map((scenario) => {
@@ -178,23 +173,21 @@ export default function VisualMedicationPlan({
         </div>
       </section>
 
-      <section className="panel" aria-label="Generation gate">
+      <section className="panel" aria-label={t.visualPlan.generationGateTitle}>
         <div className="panel-head">
-          <h2>Generation gate</h2>
-          <p>
-            A plan is generated only from an approved, current prescription
-            whose structured data can be shown unambiguously.
-          </p>
+          <h2>{t.visualPlan.generationGateTitle}</h2>
+          <p>{t.visualPlan.generationGateDesc}</p>
         </div>
 
         {result.ok ? (
           <div className="gate gate-ok" role="status">
             <span className="gate-dot" aria-hidden="true" />
             <div>
-              <strong>Approved and current — plan generated.</strong>
+              <strong>{t.visualPlan.gateOkTitle}</strong>
               <p>
-                Plan {prescription.plan_id}, version {prescription.version}.
-                Identity markers are stable for this version.
+                {t.visualPlan.gateOkBodyPrefix} {prescription.plan_id},{' '}
+                {t.visualPlan.gateOkVersion} {prescription.version}.{' '}
+                {t.visualPlan.gateOkBodySuffix}
               </p>
             </div>
           </div>
@@ -202,7 +195,7 @@ export default function VisualMedicationPlan({
           <div className="gate gate-blocked" role="alert">
             <span className="gate-dot" aria-hidden="true" />
             <div>
-              <strong>Plan generation blocked.</strong>
+              <strong>{t.visualPlan.gateBlockedTitle}</strong>
               <ul>
                 {result.errors.map((error, index) => (
                   <li key={`${error.code}-${index}`}>{error.message}</li>
@@ -215,24 +208,20 @@ export default function VisualMedicationPlan({
 
       {plan && (
         <>
-          <section className="panel" aria-label="Staff prescription summary">
+          <section className="panel" aria-label={t.visualPlan.staffSummaryTitle}>
             <div className="panel-head">
-              <h2>Staff summary</h2>
-              <p>
-                Text is allowed here. Medicine names stay on the staff side and
-                on the legitimate pharmacy label; the marker is only an
-                additional matching aid.
-              </p>
+              <h2>{t.visualPlan.staffSummaryTitle}</h2>
+              <p>{t.visualPlan.staffSummaryDesc}</p>
             </div>
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th scope="col">Marker</th>
-                    <th scope="col">Medicine ID</th>
-                    <th scope="col">Dose</th>
-                    <th scope="col">Schedule</th>
-                    <th scope="col">Duration</th>
+                    <th scope="col">{t.visualPlan.colMarker}</th>
+                    <th scope="col">{t.visualPlan.colMedicineId}</th>
+                    <th scope="col">{t.visualPlan.colDose}</th>
+                    <th scope="col">{t.visualPlan.colSchedule}</th>
+                    <th scope="col">{t.visualPlan.colDuration}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -243,19 +232,30 @@ export default function VisualMedicationPlan({
                       </td>
                       <td>{medication.medicine_id}</td>
                       <td>
-                        {medication.dose_units} × {medication.dose_unit}
+                        {medication.dose_units} ×{' '}
+                        {medication.dose_unit === 'capsule'
+                          ? medication.dose_units === 1
+                            ? t.common.capsuleSingular
+                            : t.common.capsulePlural
+                          : medication.dose_units === 1
+                            ? t.common.tabletSingular
+                            : t.common.tabletPlural}
                       </td>
                       <td>
                         {medication.schedule
                           .map(
                             (entry) =>
-                              `${TIME_LABELS[entry.time_of_day]} (${FOOD_LABELS[entry.food_relation]})`,
+                              `${timeLabels[entry.time_of_day] ?? entry.time_of_day} (${foodLabels[entry.food_relation] ?? entry.food_relation})`,
                           )
                           .join(' · ')}
                       </td>
                       <td>
                         {typeof medication.duration_days === 'number'
-                          ? `${medication.duration_days} days`
+                          ? `${medication.duration_days} ${
+                              medication.duration_days === 1
+                                ? t.common.daySingular
+                                : t.common.dayPlural
+                            }`
                           : '—'}
                       </td>
                     </tr>
@@ -265,75 +265,64 @@ export default function VisualMedicationPlan({
             </div>
           </section>
 
-          <section className="panel" aria-label="Patient chart">
+          <section className="panel" aria-label={t.visualPlan.chartPreviewTitle}>
             <div className="panel-head">
-              <h2>Patient chart preview</h2>
-              <p>
-                Everything inside the white frame is exported artwork. It
-                contains no words, letters, numbers, names or dates.
-              </p>
+              <h2>{t.visualPlan.chartPreviewTitle}</h2>
+              <p>{t.visualPlan.chartPreviewDesc}</p>
             </div>
             <div className="artwork-frame">
               <MedicationChartSvg ref={chartRef} plan={plan} scope="chart" />
             </div>
             <div className="toolbar">
               <button type="button" onClick={() => handleExport('chart', 'svg')}>
-                Download chart SVG
+                {t.visualPlan.downloadChartSvg}
               </button>
               <button type="button" onClick={() => handleExport('chart', 'png')}>
-                Download chart PNG
+                {t.visualPlan.downloadChartPng}
               </button>
               <button type="button" onClick={() => handleExport('chart', 'pdf')}>
-                Download chart PDF
+                {t.visualPlan.downloadChartPdf}
               </button>
             </div>
           </section>
 
-          <section className="panel" aria-label="Package stickers">
+          <section className="panel" aria-label={t.visualPlan.stickersTitle}>
             <div className="panel-head">
-              <h2>Matching package stickers</h2>
-              <p>
-                The sticker uses exactly the same shape, colour and pattern as
-                the chart row. The marker is assigned by the system and attached
-                by the pharmacist or caregiver.
-              </p>
+              <h2>{t.visualPlan.stickersTitle}</h2>
+              <p>{t.visualPlan.stickersDesc}</p>
             </div>
             <div className="artwork-frame">
               <StickerSheetSvg ref={stickerRef} plan={plan} scope="sticker" />
             </div>
             <div className="toolbar">
               <button type="button" onClick={handlePrintStickers}>
-                Print sticker sheet
+                {t.visualPlan.printStickers}
               </button>
               <button
                 type="button"
                 onClick={() => handleExport('stickers', 'svg')}
               >
-                Download stickers SVG
+                {t.visualPlan.downloadStickersSvg}
               </button>
               <button
                 type="button"
                 onClick={() => handleExport('stickers', 'png')}
               >
-                Download stickers PNG
+                {t.visualPlan.downloadStickersPng}
               </button>
               <button
                 type="button"
                 onClick={() => handleExport('stickers', 'pdf')}
               >
-                Download stickers PDF
+                {t.visualPlan.downloadStickersPdf}
               </button>
             </div>
           </section>
 
-          <section className="panel" aria-label="Physical package demo">
+          <section className="panel" aria-label={t.visualPlan.physicalDemoTitle}>
             <div className="panel-head">
-              <h2>Physical matching demo</h2>
-              <p>
-                Two synthetic packages carry different PictaDose stickers. Match
-                them to the same symbols in the chart. The marker is never based
-                on how a tablet or capsule actually looks.
-              </p>
+              <h2>{t.visualPlan.physicalDemoTitle}</h2>
+              <p>{t.visualPlan.physicalDemoDesc}</p>
             </div>
             <div className="packages">
               {plan.medications.slice(0, 2).map((medication, index) => (
@@ -348,17 +337,16 @@ export default function VisualMedicationPlan({
                     />
                   </div>
                   <figcaption>
-                    Demo package {index + 1} — marker{' '}
+                    {t.visualPlan.demoPackagePrefix} {index + 1} —{' '}
+                    {t.visualPlan.markerLabel}{' '}
                     <code>{medication.identity.key}</code>
                   </figcaption>
                 </figure>
               ))}
             </div>
             <p className="safety-note">
-              Safety distinction: PictaDose markers are newly assigned matching
-              aids, not medicine identifiers. They must never be inferred from a
-              tablet or capsule&apos;s real colour, shape, imprint or
-              appearance.
+              <strong>{t.visualPlan.safetyNoteTitle}</strong>{' '}
+              {t.visualPlan.safetyNoteBody}
             </p>
           </section>
 

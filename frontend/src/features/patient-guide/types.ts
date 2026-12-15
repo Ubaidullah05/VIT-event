@@ -64,7 +64,7 @@ export interface StaffAssistanceRecord {
   recorded_at: string;
 }
 
-export type VoiceLanguage = "en-IN" | "ta-IN";
+export type VoiceLanguage = "en-IN" | "ta-IN" | "hi-IN";
 
 export interface ComprehensionSessionState {
   demo_session_id: string;

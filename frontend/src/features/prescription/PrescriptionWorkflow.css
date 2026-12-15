@@ -748,3 +748,114 @@
   font-size: 0.78rem;
   color: var(--pd-muted);
 }
+
+/* Role & Queue Enhancements + Mobile Polish */
+.pd-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background-color: rgba(13, 148, 136, 0.22);
+  color: #ffffff;
+  border: 1px solid rgba(153, 246, 228, 0.55);
+}
+
+.pd-role-pill--caregiver {
+  background-color: rgba(245, 158, 11, 0.22);
+  border-color: rgba(253, 230, 138, 0.6);
+}
+
+.pd-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.pd-queue-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.7rem 0.85rem;
+  border-radius: 9px;
+  border: 1px solid var(--pd-border);
+  background-color: var(--pd-bg);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: inherit;
+  min-height: 44px;
+}
+
+.pd-queue-item:hover {
+  border-color: var(--pd-teal);
+  background-color: var(--pd-mint);
+}
+
+.pd-queue-item--active {
+  border-color: var(--pd-teal);
+  background-color: var(--pd-mint);
+  box-shadow: inset 3px 0 0 var(--pd-teal);
+}
+
+.pd-patient-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
+  padding: 0.85rem;
+  border-radius: 10px;
+  background-color: var(--pd-bg);
+  border: 1px solid var(--pd-border);
+}
+
+@media (max-width: 640px) {
+  .pd-topbar {
+    padding: 0.75rem 0.9rem;
+  }
+
+  .pd-main {
+    padding: 0.85rem 0.75rem 2.25rem;
+  }
+
+  .pd-card {
+    padding: 0.95rem 0.9rem;
+  }
+
+  .pd-patient-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .pd-stepper {
+    grid-template-columns: repeat(7, minmax(105px, 1fr));
+    padding-bottom: 0.25rem;
+  }
+
+  .pd-btn {
+    min-height: 44px;
+  }
+
+  .pd-input,
+  .pd-select,
+  .pd-textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .pd-btn-row,
+  .pd-btn-group {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .pd-btn-row > .pd-btn,
+  .pd-btn-group > .pd-btn {
+    width: 100%;
+  }
+}

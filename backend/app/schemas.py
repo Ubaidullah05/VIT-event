@@ -70,6 +70,8 @@ class PrescriptionRecord(BaseModel):
     status: PrescriptionStatus
     version: int
     extraction_mode: Literal["gemini", "demo"] | None
+    patient_phone: str | None = None
+    patient_name: str | None = None
     medicines: list[MedicationRecord]
     warnings: list[str]
     blocking_reasons: list[str]
@@ -77,6 +79,19 @@ class PrescriptionRecord(BaseModel):
     approved_by: str | None
     approved_at: str | None
     approval_is_simulated: bool = True  # hackathon prototype: never a real clinical approval
+
+
+class PrescriptionSummary(BaseModel):
+    id: str
+    status: PrescriptionStatus
+    version: int
+    patient_phone: str | None = None
+    patient_name: str | None = None
+    medicines_count: int
+    reviewed_by: str | None
+    approved_by: str | None
+    approved_at: str | None
+    created_at: str
 
 
 class ReviewRequest(StrictModel):

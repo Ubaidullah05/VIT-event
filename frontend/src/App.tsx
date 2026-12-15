@@ -1,19 +1,38 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  ClipboardList,
   FlaskConical,
+  HeartHandshake,
+  Home,
   Layers,
+  LogIn,
+  LogOut,
   Pill,
+  ShieldCheck,
   UserCheck,
+  UserPlus,
 } from "lucide-react";
-import { AuthAccess } from "./features/auth/AuthAccess";
-import { AuthProvider, useAuth } from "./features/auth/AuthProvider";
-import { PatientPortal } from "./features/patient-portal/PatientPortal";
+import { StaffAuthModal } from "./features/auth/StaffAuthModal";
+import {
+  LanguageProvider,
+  NavbarLanguageControl,
+  useLanguage,
+} from "./features/i18n";
 import { PatientIndependentUse } from "./features/patient-guide/PatientIndependentUse";
+import { PatientStartingView } from "./features/patient-portal/PatientStartingView";
 import { PrescriptionWorkflow } from "./features/prescription/PrescriptionWorkflow";
-import type { PrescriptionRecord } from "./features/prescription/types";
+import {
+  checkBackendHealth,
+  clearAuthSession,
+  fetchCurrentUser,
+  getStoredUser,
+} from "./features/prescription/api";
+import type {
+  PrescriptionRecord,
+  StaffRole,
+  UserPublic,
+} from "./features/prescription/types";
 import VisualMedicationPlan from "./features/visual-plan/VisualMedicationPlan";
 import { mapPrescriptionRecord } from "./features/visual-plan/fromPrescriptionRecord";
 import { buildPlan } from "./features/visual-plan/plan";
@@ -86,19 +105,51 @@ const SYNTHETIC_DEMO_APPROVED_PLAN: PrescriptionRecord = {
   ],
 };
 
-function AppContent() {
-  const { user } = useAuth();
+function AppShell() {
+  const { t } = useLanguage();
+  const [route, setRoute] = useState<WorkspaceRoute>("patient_home");
   const [approvedForPlan, setApprovedForPlan] =
     useState<PrescriptionRecord | null>(null);
-  const [route, setRoute] = useState<WorkspaceRoute>("patient_home");
+  const [currentUser, setCurrentUser] = useState<UserPublic | null>(() =>
+    getStoredUser()
+  );
+  const [useLocalDemo, setUseLocalDemo] = useState<boolean>(false);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<"login" | "signup">(
+    "login"
+  );
+  const [authModalRole, setAuthModalRole] = useState<StaffRole>("pharmacist");
 
   useEffect(() => {
-    if (user && route === "patient_home") {
-      setRoute("staff");
-    } else if (!user && route === "staff") {
+    void (async () => {
+      const health = await checkBackendHealth();
+      if (!health.online) {
+        setUseLocalDemo(true);
+      } else {
+        setUseLocalDemo(false);
+        const verifiedUser = await fetchCurrentUser();
+        setCurrentUser(verifiedUser);
+      }
+    })();
+  }, []);
+
+  const openAuthModal = useCallback(
+    (mode: "login" | "signup", role: StaffRole = "pharmacist") => {
+      setAuthModalMode(mode);
+      setAuthModalRole(role);
+      setAuthModalOpen(true);
+    },
+    []
+  );
+
+  const handleLogout = useCallback(() => {
+    clearAuthSession();
+    setCurrentUser(null);
+    if (route === "staff") {
       setRoute("patient_home");
     }
-  }, [user, route]);
+  }, [route]);
 
   const activePatientRecord = approvedForPlan ?? SYNTHETIC_DEMO_APPROVED_PLAN;
   const member4Resolved = (() => {
@@ -107,139 +158,164 @@ function AppContent() {
   })();
 
   return (
-    <>
-      <header
-        style={{
-          backgroundColor: "#0c2236",
-          color: "#e2e8f0",
-          padding: "0.6rem 1rem",
-          borderBottom: "1px solid #1e4669",
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "0.75rem",
-          fontSize: "0.88rem",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "0.5rem",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              fontWeight: 700,
-              fontSize: "0.98rem",
-              marginRight: "0.35rem",
-            }}
-          >
-            <Pill size={18} color="#38bdf8" aria-hidden="true" />
-            PictaDose
-          </span>
-
+    <div className="pd-shell">
+      {/* Persistent mobile-friendly header: direct entry + top-right Pharmacist/Caregiver Login & Sign Up */}
+      <header className="app-nav">
+        <div className="app-nav-inner">
           <button
             type="button"
-            className={`pd-btn pd-btn--sm ${
-              route === "patient_home" ? "pd-btn--primary" : "pd-btn--outline"
-            }`}
+            className="app-nav-brand"
             onClick={() => setRoute("patient_home")}
           >
-            My Medicines
+            <span className="app-nav-logo" aria-hidden="true">
+              <Pill size={19} />
+            </span>
+            <span>
+              <span className="app-nav-title">{t.common.appName}</span>
+              <span className="app-nav-sub">{t.nav.brandSub}</span>
+            </span>
           </button>
 
-          {user && (
+          <div className="app-nav-right">
+            <NavbarLanguageControl />
+
             <button
               type="button"
-              className={`pd-btn pd-btn--sm ${
-                route === "staff" ? "pd-btn--primary" : "pd-btn--outline"
+              className={`app-nav-btn ${
+                route === "patient_home" ? "app-nav-btn--active" : ""
               }`}
-              onClick={() => setRoute("staff")}
+              onClick={() => setRoute("patient_home")}
             >
-              <ClipboardList size={14} aria-hidden="true" />
-              Staff Upload &amp; Review
+              <Home size={15} aria-hidden="true" />
+              {t.nav.patientMedicines}
             </button>
-          )}
 
-          {approvedForPlan && (
-            <button
-              type="button"
-              className="pd-btn pd-btn--outline pd-btn--sm"
-              onClick={() => setRoute("visual_plan")}
-            >
-              <Layers size={14} aria-hidden="true" />
-              Visual Plan
-            </button>
-          )}
-        </div>
-
-        <div style={{ marginLeft: "auto" }}>
-          <AuthAccess
-            hint={!user ? "Pharmacist / Caregiver:" : undefined}
-          />
+            {currentUser ? (
+              <>
+                <button
+                  type="button"
+                  className={`app-nav-btn ${
+                    route === "staff" ? "app-nav-btn--active" : ""
+                  }`}
+                  onClick={() => setRoute("staff")}
+                >
+                  <ShieldCheck size={15} aria-hidden="true" />
+                  {t.nav.staffPortal}
+                </button>
+                <span
+                  className={`pd-role-pill ${
+                    currentUser.role === "caregiver"
+                      ? "pd-role-pill--caregiver"
+                      : ""
+                  }`}
+                >
+                  {currentUser.role === "pharmacist" ? (
+                    <ShieldCheck size={13} aria-hidden="true" />
+                  ) : (
+                    <HeartHandshake size={13} aria-hidden="true" />
+                  )}
+                  {currentUser.name} (
+                  {currentUser.role === "pharmacist"
+                    ? t.common.pharmacist
+                    : t.common.caregiver}
+                  )
+                </span>
+                <button
+                  type="button"
+                  className="app-nav-btn"
+                  onClick={handleLogout}
+                >
+                  <LogOut size={15} aria-hidden="true" />
+                  {t.nav.logOut}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="app-nav-btn"
+                  onClick={() => openAuthModal("signup", "caregiver")}
+                >
+                  <UserPlus size={15} aria-hidden="true" />
+                  {t.nav.signUp}
+                </button>
+                <button
+                  type="button"
+                  className="app-nav-btn app-nav-btn--primary"
+                  onClick={() => openAuthModal("login", "pharmacist")}
+                >
+                  <LogIn size={15} aria-hidden="true" />
+                  {t.nav.staffLogin}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
       {route === "patient_home" && (
-        <PatientPortal onOpenTeachBack={() => setRoute("patient_guide")} />
+        <PatientStartingView
+          currentUser={currentUser}
+          useLocalDemo={useLocalDemo}
+          onOpenAuth={(mode, role) => openAuthModal(mode, role)}
+          onOpenStaffPortal={() => setRoute("staff")}
+          onOpenVisualGuideForPatient={(record) => {
+            setApprovedForPlan(record);
+            setRoute("patient_guide");
+          }}
+        />
       )}
 
-      {/* Keep PrescriptionWorkflow mounted when signed in so draft state is preserved */}
-      {user && (
-        <div style={{ display: route === "staff" ? "block" : "none" }}>
-          <PrescriptionWorkflow
-            onOpenVisualPlan={(approvedRecord) => {
-              setApprovedForPlan(approvedRecord);
-              setRoute("visual_plan");
-            }}
-          />
-        </div>
-      )}
+      {/* Keep PrescriptionWorkflow mounted so staff draft/approval state is preserved across views */}
+      <div style={{ display: route === "staff" ? "block" : "none" }}>
+        <PrescriptionWorkflow
+          currentUser={currentUser}
+          useLocalDemo={useLocalDemo}
+          onLocalDemoChange={setUseLocalDemo}
+          onRequireAuth={() => openAuthModal("login", "pharmacist")}
+          onAuthExpired={() => {
+            clearAuthSession();
+            setCurrentUser(null);
+            openAuthModal("login", "pharmacist");
+          }}
+          onOpenVisualPlan={(approvedRecord) => {
+            setApprovedForPlan(approvedRecord);
+            setRoute("visual_plan");
+          }}
+        />
+      </div>
 
       {route === "visual_plan" && approvedForPlan && (
-        <div className="pd-shell">
-          <header className="pd-topbar">
-            <div className="pd-topbar-inner">
-              <div className="pd-brand">
-                <div className="pd-brand-icon" aria-hidden="true">
-                  <Layers size={20} />
+        <div>
+          <div className="pd-main" style={{ paddingBottom: 0 }}>
+            <div className="pd-card" style={{ padding: "0.85rem 1rem" }}>
+              <div className="pd-btn-row">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+                  <Layers size={18} color="#0D9488" aria-hidden="true" />
+                  <strong>{t.nav.visualPlanBarTitle}</strong>
                 </div>
-                <div>
-                  <h1 className="pd-brand-title">
-                    PictaDose — Visual Medication Plan Handoff
-                  </h1>
-                  <p className="pd-brand-sub">
-                    Member 4 — text-free visual plan and package labels
-                  </p>
+                <div className="pd-btn-group">
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--primary pd-btn--sm"
+                    onClick={() => setRoute("patient_guide")}
+                  >
+                    <UserCheck size={15} aria-hidden="true" />
+                    {t.nav.independentUseCheck}
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--outline pd-btn--sm"
+                    onClick={() => setRoute("staff")}
+                  >
+                    <ArrowLeft size={15} aria-hidden="true" />
+                    {t.nav.backToStaffPortal}
+                  </button>
                 </div>
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-                <button
-                  type="button"
-                  className="pd-btn pd-btn--primary pd-btn--sm"
-                  onClick={() => setRoute("patient_guide")}
-                >
-                  <UserCheck size={15} aria-hidden="true" />
-                  Launch Independent-Use Check (Member 5)
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="pd-btn pd-btn--outline pd-btn--sm"
-                  onClick={() => setRoute("staff")}
-                >
-                  <ArrowLeft size={15} aria-hidden="true" />
-                  Back to Staff Prescription Workflow
-                </button>
               </div>
             </div>
-          </header>
+          </div>
 
           <main className="pd-main">
             <VisualMedicationPlan
@@ -268,32 +344,43 @@ function AppContent() {
             >
               <FlaskConical size={15} aria-hidden="true" />
               <span>
-                <strong>Synthetic Demo Approved Plan Active:</strong> Running
-                Member 5 demonstration with a synthetic 2-medicine approved plan
-                (no real patient data). Approve a prescription in Member 1 to
-                test with your own record.
+                <strong>{t.nav.syntheticDemoTitle}</strong> {t.nav.syntheticDemoDesc}
               </span>
             </div>
           )}
           <PatientIndependentUse
             prescription={activePatientRecord}
             visualPlan={member4Resolved}
-            onBackToStaff={() => setRoute(user ? "staff" : "patient_home")}
+            onBackToStaff={() =>
+              setRoute(currentUser ? "staff" : "patient_home")
+            }
             onBackToVisualPlan={
               approvedForPlan ? () => setRoute("visual_plan") : undefined
             }
           />
         </>
       )}
-    </>
+
+      <StaffAuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        initialRole={authModalRole}
+        useLocalDemo={useLocalDemo}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+          setRoute("staff");
+        }}
+      />
+    </div>
   );
 }
 
 export function App() {
   return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
+    <LanguageProvider>
+      <AppShell />
+    </LanguageProvider>
   );
 }
 

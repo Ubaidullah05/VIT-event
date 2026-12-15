@@ -1,0 +1,246 @@
+.app-nav-lang-btn {
+  background-color: rgba(13, 148, 136, 0.22);
+  border-color: rgba(45, 212, 191, 0.65);
+}
+
+.app-nav-lang-btn:hover {
+  background-color: rgba(13, 148, 136, 0.36);
+}
+
+.pd-lang-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background-color: rgba(12, 34, 54, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.pd-lang-modal {
+  width: 100%;
+  max-width: 440px;
+  background-color: #ffffff;
+  color: #102a43;
+  border-radius: 18px;
+  border: 1px solid #d5e0ea;
+  box-shadow: 0 20px 50px rgba(12, 34, 54, 0.25);
+  padding: 1.25rem;
+}
+
+.pd-lang-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.pd-lang-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #12304a;
+}
+
+.pd-lang-desc {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+  color: #486581;
+  line-height: 1.4;
+}
+
+.pd-lang-close {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid #d5e0ea;
+  background-color: #f8fafc;
+  color: #12304a;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.pd-lang-close:hover {
+  background-color: #e2e8f0;
+}
+
+.pd-lang-list {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.pd-lang-option {
+  min-height: 62px;
+  width: 100%;
+  border-radius: 14px;
+  border: 2px solid #d5e0ea;
+  background-color: #ffffff;
+  padding: 0.7rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pd-lang-option:hover {
+  border-color: #0d9488;
+  background-color: #f0fdfa;
+}
+
+.pd-lang-option--active {
+  border-color: #0d9488;
+  background-color: #ccfbf1;
+}
+
+.pd-lang-native {
+  display: block;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #12304a;
+}
+
+.pd-lang-eng {
+  display: block;
+  font-size: 0.82rem;
+  color: #486581;
+}
+
+.pd-lang-check {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background-color: #0d9488;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pd-lang-note {
+  margin: 0.9rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background-color: #f1f5f9;
+  color: #486581;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.pd-lang-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Inline language selector card on PatientStartingView */
+.pd-inline-lang-card {
+  background-color: #ffffff;
+  border: 1px solid #d5e0ea;
+  border-radius: 14px;
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.pd-inline-lang-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.pd-inline-lang-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background-color: #ccfbf1;
+  color: #0f766e;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pd-inline-lang-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #12304a;
+}
+
+.pd-inline-lang-hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.84rem;
+  color: #486581;
+  line-height: 1.4;
+}
+
+.pd-inline-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 560px) {
+  .pd-inline-lang-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pd-inline-lang-tile {
+  min-height: 70px;
+  border-radius: 12px;
+  border: 2px solid #d5e0ea;
+  background-color: #f8fafc;
+  padding: 0.65rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pd-inline-lang-tile:hover {
+  border-color: #0d9488;
+  background-color: #f0fdfa;
+}
+
+.pd-inline-lang-tile--active {
+  border-color: #0d9488;
+  background-color: #ccfbf1;
+}
+
+.pd-inline-lang-native {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #12304a;
+}
+
+.pd-inline-lang-eng {
+  font-size: 0.78rem;
+  color: #486581;
+}
+
+.pd-inline-lang-badge {
+  margin-top: 0.15rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #0f766e;
+  text-transform: uppercase;
+}
